@@ -50,6 +50,9 @@ def sim_dir(tmp_path_factory):
     path.write_text(yaml.safe_dump(cfg))
     parsed = entry.parse_config(["--config", str(path), "--n_seeds", "7"])
     assert parsed["n_seeds"] == 7 and parsed["patience"] == 3  # defaults < file < CLI
+    with pytest.raises(SystemExit) as exc:
+        entry.parse_config(["--config", str(path), "--help"])
+    assert exc.value.code == 0
     out = entry.main(["--config", str(path)])
     assert out == os.path.join(str(root), "sims", "synth")
     assert entry.main(["--config", str(path)]) == out  # finished simulations are not rerun

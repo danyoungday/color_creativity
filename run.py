@@ -83,7 +83,8 @@ def parse_config(argv=None) -> dict:
     for key, val in cfg.items():
         parser.add_argument(f"--{key}", type=yaml.safe_load, default=val)
     known = set(cfg)
-    extra = [t[2:].split("=")[0] for t in rest if t.startswith("--") and t[2:].split("=")[0] not in known | {"config"}]
+    reserved = known | {"config", "help"}
+    extra = [t[2:].split("=")[0] for t in rest if t.startswith("--") and t[2:].split("=")[0] not in reserved]
     for key in extra:  # keys not in defaults or the file are still allowed as overrides
         parser.add_argument(f"--{key}", type=yaml.safe_load, default=None)
     args = vars(parser.parse_args(argv))

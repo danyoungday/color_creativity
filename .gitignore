@@ -14,6 +14,7 @@ logs/*
 
 # Tables, simulations and figures live under results/ (regenerate them; copy between machines as needed)
 results/
+results
 
 # Editor / tooling
 .vscode/

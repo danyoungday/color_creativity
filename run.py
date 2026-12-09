@@ -13,7 +13,7 @@ import yaml
 
 DEFAULTS = {
     "table": {
-        "output_directory": "results",
+        "output_directory": "/data/danyoungday/results/color_creativity",
         "model_revision": None,
         "dtype": "bfloat16",
         "device": "cuda",
@@ -33,6 +33,8 @@ DEFAULTS = {
         "kv_reuse": True,
         "check_kv_reuse_rows": 0,
         "checkpoint_every": 50,
+        "n_shards": 1,                # >1: score only chunks i % n_shards == shard (run_local.sh GPUS=... sets both)
+        "shard": 0,
         "max_rows": None,
         "max_names": None,
         "validation_samples_root": 2000,
@@ -44,7 +46,7 @@ DEFAULTS = {
         "overwrite": False,
     },
     "simulate": {
-        "output_directory": "results",
+        "output_directory": "/data/danyoungday/results/color_creativity",
         "temperature": 1.0,
         "selection_policy": "uniform",
         "patience": 3,
@@ -78,16 +80,19 @@ def parse_config(argv=None) -> dict:
         sys.exit(f"config must set `stage` to one of {sorted(DEFAULTS)} (got {stage!r})")
     cfg = {**DEFAULTS[stage], **file_cfg, "stage": stage}
 
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=str, default=pre_args.config)
-    for key, val in cfg.items():
-        parser.add_argument(f"--{key}", type=yaml.safe_load, default=val)
-    known = set(cfg)
-    reserved = known | {"config", "help"}
+    # No defaults on the override parser: argparse runs `type` on string defaults too, and yaml.safe_load turns a
+    # config string such as "... example: {example}. ..." into a mapping or a parse error. Only flags actually given
+    # are parsed, then laid over the config.
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     argument_default=argparse.SUPPRESS)
+    parser.add_argument("--config", type=str)
+    for key in cfg:
+        parser.add_argument(f"--{key}", type=yaml.safe_load)
+    reserved = set(cfg) | {"config", "help"}
     extra = [t[2:].split("=")[0] for t in rest if t.startswith("--") and t[2:].split("=")[0] not in reserved]
     for key in extra:  # keys not in defaults or the file are still allowed as overrides
-        parser.add_argument(f"--{key}", type=yaml.safe_load, default=None)
-    args = vars(parser.parse_args(argv))
+        parser.add_argument(f"--{key}", type=yaml.safe_load)
+    args = {**cfg, **vars(parser.parse_args(argv))}
     args.pop("config", None)
     missing = [k for k in REQUIRED[stage] if args.get(k) in (None, "")]
     if missing:

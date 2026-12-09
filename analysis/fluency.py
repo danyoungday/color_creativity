@@ -1,6 +1,7 @@
 """Ideational fluency: distinct xkcd colors found within the budget, by exploration share e and budget B.
 
-    python analysis/fluency.py --sim results/sims/qwen3-8b_T1.0_uniform [--compare results/sims/<other> ...]
+    python analysis/fluency.py --sim /data/danyoungday/results/color_creativity/sims/qwen3-8b_T1.0_uniform \
+        [--compare /data/danyoungday/results/color_creativity/sims/<other> ...]
 
 Writes to <sim>/figures/:
   fluency_by_condition.csv     mean F with 95% CI, concept-level F, ratio to e=1 (paired bootstrap CI), valid and

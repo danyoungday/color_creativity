@@ -1,7 +1,7 @@
-# Stage 1: reply-probability table for Qwen3-8B (chat template, thinking off). One A100, roughly 20-40 min.
-#     sbatch submit.slurm configs/table/qwen3_8b.yaml
-# Writes results/tables/qwen3-8b_example/ and checkpoints every 50 rows, so resubmitting resumes. A finished table is
-# never recomputed unless overwrite: true.
+# Stage 1: reply-probability table for Qwen3-8B (chat template, thinking off). ~2.2 h on one A100, ~35 min on 4.
+#     GPUS=0,1,2,3 bash run_local.sh configs/table/qwen3_8b.yaml   # or one GPU without GPUS; Slurm: sbatch submit.slurm
+# Writes <output_directory>/tables/qwen3-8b_example/ and checkpoints every 50 rows, so rerunning resumes. A finished
+# table is never recomputed unless overwrite: true.
 stage: table
 table_name: qwen3-8b_example
 model_name: Qwen/Qwen3-8B
@@ -35,5 +35,5 @@ validation_batch_size: 500
 max_new_tokens: 16
 seed: 0
 
-output_directory: results
+output_directory: /data/danyoungday/results/color_creativity
 overwrite: false

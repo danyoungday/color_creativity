@@ -92,3 +92,29 @@ def test_table_stage_end_to_end_on_cpu(tiny_model_dir, tmp_path, capsys):
     with pytest.raises(RuntimeError):  # a different config may not reuse the same directory's checkpoints
         os.remove(os.path.join(out, "DONE"))
         table_main({**cfg, "temperatures": [1.0]})
+
+
+def test_sharded_scoring_matches_single_process(tiny_model_dir, tmp_path, capsys):
+    base = {
+        "stage": "table", "table_name": "tiny", "model_name": tiny_model_dir, "dtype": "float32", "device": "cpu",
+        "root_prompt": "Name a color. Reply with only the color name.",
+        "one_shot_prompt": "Name a color. Here is an example: {example}. Reply with only the color name.",
+        "temperatures": [0.7, 1.0], "score_batch_size": 16, "check_kv_reuse_rows": 0, "checkpoint_every": 2,
+        "max_names": 6, "validation_samples_root": 0,
+    }
+    single = load_table(table_main({**base, "output_directory": str(tmp_path / "single")}))
+
+    cfg = {**base, "output_directory": str(tmp_path / "sharded")}
+    out = table_main({**cfg, "n_shards": 2, "shard": 1})
+    rows = os.path.join(out, "rows")
+    assert sorted(os.listdir(rows)) == ["rows_0002_0004.npz", "rows_0006_0007.npz"]  # chunks 1 and 3
+    assert not is_done(out)
+    table_main({**cfg, "n_shards": 2, "shard": 0})
+    assert len(os.listdir(rows)) == 4 and not is_done(out)
+    capsys.readouterr()
+    table_main(cfg)  # finishing pass: scores nothing, assembles
+    assert "done in" not in capsys.readouterr().out
+    sharded = load_table(out)
+    np.testing.assert_array_equal(sharded.logp, single.logp)
+    with pytest.raises(ValueError):
+        table_main({**cfg, "n_shards": 2, "shard": 2})

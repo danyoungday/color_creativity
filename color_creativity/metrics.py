@@ -13,7 +13,7 @@ from .tableio import load_table
 
 
 class Sim:
-    """A finished simulation directory (results/sims/<experiment_name>/)."""
+    """A finished simulation directory (<output_directory>/sims/<experiment_name>/)."""
 
     def __init__(self, sim_dir: str):
         if not os.path.exists(os.path.join(sim_dir, "DONE")):

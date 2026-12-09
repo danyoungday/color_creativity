@@ -1,6 +1,7 @@
 """How the idea graph grows: discovery graphs over time, coverage of color space, and an interactive graph.
 
-    python analysis/graph_growth.py --sim results/sims/qwen3-8b_T1.0_uniform [--seed 0 --budget 10000]
+    python analysis/graph_growth.py --sim /data/danyoungday/results/color_creativity/sims/qwen3-8b_T1.0_uniform \
+        [--seed 0 --budget 10000]
 
 Nodes are drawn at their CIELAB a*b* position, filled with their own xkcd color and sized by accessibility (exact
 root probability); an edge points from the color (or the root prompt) that first produced a color. Writes to

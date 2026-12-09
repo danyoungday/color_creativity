@@ -1,6 +1,7 @@
 """Stage 1 (GPU): build and cache the reply-probability table.
 
-    sbatch submit.slurm configs/table/qwen3_8b.yaml        (or: python run.py --config ...)
+    bash run_local.sh configs/table/qwen3_8b.yaml                  (Slurm: sbatch submit.slurm <config>)
+    GPUS=0,1,2,3 bash run_local.sh configs/table/qwen3_8b.yaml     (one shard per GPU, then a finishing pass)
 
 For every prompt row (0 = root, i+1 = one-shot with xkcd name i as the example) and every xkcd name, compute
 log P_T(reply parses to name) at each temperature T in a grid. Nothing is sampled for the table itself: every
@@ -8,12 +9,13 @@ surface variant of every name (variants.py), followed by the end-of-turn token, 
 keep log softmax(logits / T)[token] for each T. Temperature acts per token, so P_T of a whole reply cannot be
 recovered later from its T=1 probability; storing the grid lets the simulation pick T.
 
-Rows are checkpointed every `checkpoint_every` rows under rows/, so a resubmitted job resumes. After scoring, real
+Rows are checkpointed every `checkpoint_every` rows under rows/, so a resubmitted job resumes. Chunks are
+independent, so `n_shards`/`shard` split them across processes (chunk i goes to shard i % n_shards); a shard only
+scores, and a final n_shards: 1 pass finds every chunk on disk and assembles and validates. After scoring, real
 T=1 samples from the same model check the table (coverage of the scored variants, per-row agreement, valid mass).
 A DONE marker is written last.
 """
 import copy
-import glob
 import hashlib
 import json
 import os
@@ -234,11 +236,19 @@ def _git_info() -> dict:
 
 
 def main(cfg: dict) -> str:
+    """Score every row chunk, assemble, validate. With n_shards > 1 this process scores only the chunks i with
+    i % n_shards == shard and returns; run once more with n_shards: 1 (all chunks then exist) to assemble/validate."""
+    n_shards, shard = int(cfg.get("n_shards", 1)), int(cfg.get("shard", 0))
+    if n_shards < 1 or not 0 <= shard < n_shards:
+        raise ValueError(f"need 0 <= shard < n_shards, got shard {shard}, n_shards {n_shards}")
     out_dir = os.path.join(cfg["output_directory"], "tables", cfg["table_name"])
     if is_done(out_dir) and not cfg.get("overwrite", False):
         print(f"[table] {out_dir} is complete (DONE present); nothing to do. Set overwrite: true to rebuild.")
         return out_dir
     if cfg.get("overwrite", False) and os.path.exists(out_dir):
+        if n_shards > 1:
+            raise ValueError("overwrite with n_shards > 1 would let shards delete each other's rows; clear the "
+                             "table once with n_shards: 1 (or delete the directory) first")
         shutil.rmtree(out_dir)
     rows_dir = os.path.join(out_dir, "rows")
     os.makedirs(rows_dir, exist_ok=True)
@@ -250,8 +260,10 @@ def main(cfg: dict) -> str:
         if old.get("fingerprint") != fp:
             raise RuntimeError(f"{out_dir} holds rows from a different config (fingerprint {old.get('fingerprint')} "
                                f"vs {fp}). Use a new table_name or overwrite: true.")
-    with open(prog_path, "w") as f:
+    tmp = f"{prog_path}.{os.getpid()}.tmp"  # atomic: concurrent shards may read it while another one writes
+    with open(tmp, "w") as f:
         json.dump({"fingerprint": fp, "config": {k: cfg.get(k) for k in RESULT_KEYS}}, f, indent=2, default=str)
+    os.replace(tmp, prog_path)
 
     import torch
     import transformers
@@ -295,11 +307,14 @@ def main(cfg: dict) -> str:
     ce = int(cfg.get("checkpoint_every", 50))
     bs = int(cfg.get("score_batch_size", 512))
     kv_reuse = bool(cfg.get("kv_reuse", True))
-    for a in range(0, len(rows), ce):
-        b = min(a + ce, len(rows))
-        path = os.path.join(rows_dir, f"rows_{a:04d}_{b:04d}.npz")
-        if os.path.exists(path):
-            continue
+    chunks = [(a, min(a + ce, len(rows))) for a in range(0, len(rows), ce)]
+    chunk_paths = [os.path.join(rows_dir, f"rows_{a:04d}_{b:04d}.npz") for a, b in chunks]
+    todo = [i for i in range(len(chunks)) if i % n_shards == shard and not os.path.exists(chunk_paths[i])]
+    if n_shards > 1:
+        print(f"[table] shard {shard}/{n_shards}: {len(todo)} of {len(chunks)} chunks to score "
+              f"({sum(chunks[i][1] - chunks[i][0] for i in todo)} rows)", flush=True)
+    for n_done, i in enumerate(todo, 1):
+        (a, b), path = chunks[i], chunk_paths[i]
         t0 = time.time()
         var = np.empty((len(temps), b - a, len(texts)), dtype=np.float64)
         for r in range(a, b):
@@ -307,9 +322,16 @@ def main(cfg: dict) -> str:
         np.savez(path + ".tmp.npz", logp=name_logp(var, starts), var_t1=var[i_t1].astype(np.float32))
         os.replace(path + ".tmp.npz", path)
         dt = time.time() - t0
-        left = len(rows) - b
+        left = sum(chunks[j][1] - chunks[j][0] for j in todo[n_done:])
         print(f"[table] rows {a}-{b - 1} done in {dt:.0f}s ({dt / (b - a):.2f}s/row); "
-              f"{left} rows left, ETA {left * dt / (b - a) / 60:.1f} min", flush=True)
+              f"{left} rows left{f' in shard {shard}' if n_shards > 1 else ''}, "
+              f"ETA {left * dt / (b - a) / 60:.1f} min", flush=True)
+    if n_shards > 1:
+        print(f"[table] shard {shard}/{n_shards} finished scoring; assemble and validate with n_shards: 1")
+        return out_dir
+    missing = [os.path.basename(p) for p in chunk_paths if not os.path.exists(p)]
+    if missing:
+        raise RuntimeError(f"{len(missing)} row chunks missing after scoring: {missing[:5]}")
 
     kv_check = None
     n_check = int(cfg.get("check_kv_reuse_rows", 0))
@@ -326,8 +348,7 @@ def main(cfg: dict) -> str:
               f"{kv_check['max_abs_logp_diff']:.4f}")
 
     # --- assemble ---
-    chunks = sorted(glob.glob(os.path.join(rows_dir, "rows_*.npz")))
-    loaded = [np.load(c) for c in chunks]
+    loaded = [np.load(c) for c in chunk_paths]  # exactly this config's chunks, in row order (no stray files)
     logp = np.concatenate([z["logp"] for z in loaded], axis=1)
     var_t1 = np.concatenate([z["var_t1"] for z in loaded], axis=0)
     assert logp.shape == (len(temps), len(rows), k), logp.shape

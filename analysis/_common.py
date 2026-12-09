@@ -13,7 +13,7 @@ from color_creativity.plots import INK_2  # noqa: E402
 
 def parser(description: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=description)
-    ap.add_argument("--sim", required=True, help="results/sims/<experiment_name>")
+    ap.add_argument("--sim", required=True, help="<output_directory>/sims/<experiment_name>")
     ap.add_argument("--out", default=None, help="output directory (default: <sim>/figures)")
     return ap
 

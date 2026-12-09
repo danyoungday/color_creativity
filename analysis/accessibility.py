@@ -1,6 +1,6 @@
 """Accessibility: how often each color comes up under exploration, and how e reshapes that distribution.
 
-    python analysis/accessibility.py --sim results/sims/qwen3-8b_T1.0_uniform
+    python analysis/accessibility.py --sim /data/danyoungday/results/color_creativity/sims/qwen3-8b_T1.0_uniform
 
 Sosa & Gero: "accessibility ... is given by the mean frequency of solutions found in exploration over repeated
 cases", summarized by r = d_b / d_t (bottom-decile over top-decile mean accessibility; 1 = uniform, → 0 = a few

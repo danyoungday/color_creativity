@@ -1,6 +1,7 @@
 """Connectivity, fertility and "bad ideas".
 
-    python analysis/connectivity.py --sim results/sims/qwen3-8b_T1.0_uniform [--e 0.25 --budget 10000]
+    python analysis/connectivity.py --sim /data/danyoungday/results/color_creativity/sims/qwen3-8b_T1.0_uniform \
+        [--e 0.25 --budget 10000]
 
 Sosa & Gero: connectivity traces how concepts lead to new solutions during exploitation (with "connectivity
 variance": solutions that lead to many solutions vs dead ends); the fertility of an idea is the accessibility of

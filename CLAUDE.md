@@ -5,8 +5,9 @@
 This file is for engineering notes: what the files do and what to watch for when coding. Research insights
 (results, interpretations, decisions about the experiment) go in RESEARCH.md.
 
-**Do not run GPU work from Claude.** The table stage is submitted by the user (`sbatch submit.slurm ...`) on the
-A100 machine the repo is cloned to; return the command instead. CPU stages (simulate, analysis, tests) are fine.
+**Do not run GPU work from Claude.** The table stage is started by the user (`bash run_local.sh ...` on this
+machine, which has no Slurm; `sbatch submit.slurm ...` on a Slurm machine); return the command instead. CPU stages
+(simulate, analysis, tests) are fine. You may run GPU work from Claude if very specifically asked to by the user.
 
 ## What it is
 
@@ -21,18 +22,27 @@ Three stages:
 1. **table** (GPU, `color_creativity/table.py`): for each of 950 prompt rows (0 = root, r = name r-1 as the
    example) and each name, log P_T(reply parses to name) for a grid of temperatures, by teacher-forcing every
    surface variant of the name followed by `<|im_end|>`. Per token it stores log softmax(logits/T)[token] for each
-   T, because temperature acts per token and cannot be applied afterwards. Cached in `results/tables/<name>/`.
+   T, because temperature acts per token and cannot be applied afterwards. Cached in `$RESULTS/tables/<name>/`.
 2. **simulate** (CPU, `color_creativity/simulate.py`): runs the expansion algorithm with each model call replaced
    by a draw from the table row of the prompt it would have sent. Same distribution as prompting the model (no
-   memory between calls; the prompt is fully determined by its example). Writes `results/sims/<name>/`.
+   memory between calls; the prompt is fully determined by its example). Writes `$RESULTS/sims/<name>/`.
 3. **analysis** (CPU, `analysis/*.py`): figures + CSV tables from a simulation directory.
+
+`$RESULTS` = `/data/danyoungday/results/color_creativity`, the parent of every result of this project: the
+`output_directory` default in `run.py` and in every config (simulate configs also name it in `table_dir`).
 
 ## Files
 
 - `run.py`: entrypoint, `--config <yaml>`; two-pass parse (defaults < config < `--key value`, values parsed as YAML).
   Dispatches on `stage` ∈ {table, simulate}. Defaults live in `DEFAULTS` there.
-- `submit.slurm`: one-GPU Slurm wrapper (mirrors `../reward_passk/archie.slurm`, portable: sources the repo's
-  `.venv`, cache paths overridable via env). `setup_env.sh [--download-models]` builds `.venv` from
+- `run_local.sh <config> [--key value ...]`: runs a stage without Slurm (this machine). Python = `$PYTHON`, else
+  `.venv`, else `python` on PATH (here: conda env `color` in `/data/danyoungday/conda/envs`); GPU =
+  `$CUDA_VISIBLE_DEVICES`, else the one with the least memory in use; caches under `CACHE_ROOT=/data/danyoungday`;
+  log tee'd to `logs/<config dir>_<config name>-<timestamp>.log`, whose first line gives the `kill -- -<pgid>` that
+  stops the run and all its processes. `GPUS=0,1,2,3` (table stage only, nvidia-smi numbering) starts one
+  `--n_shards N --shard k` process per GPU, waits, then runs the finishing pass (n_shards 1) on the first GPU.
+- `submit.slurm`: one-GPU Slurm wrapper for Slurm machines (mirrors `../reward_passk/archie.slurm`: sources the
+  repo's `.venv`, cache paths overridable via env). `setup_env.sh [--download-models]` builds `.venv` from
   `requirements.lock.txt` on a new machine.
 - `color_creativity/xkcd.py`: names/hex from `matplotlib.colors.XKCD_COLORS` (name id = position), sRGB → CIELAB,
   CIEDE2000.
@@ -41,7 +51,9 @@ Three stages:
 - `variants.py`: surface forms scored per name (case × hyphen × gray/grey × trailing "." × optional bold). Every
   variant must parse back to its name (`tests/test_variants.py`).
 - `prompts.py`: chat templating; root and one-shot share the instruction.
-- `table.py`: scoring (`score_row`, KV reuse), checkpointed rows, validation sampling, `validate`.
+- `table.py`: scoring (`score_row`, KV reuse), checkpointed row chunks, validation sampling, `validate`. Chunk i
+  (rows i*checkpoint_every ...) is scored by shard i % n_shards; a shard (n_shards > 1) only scores and returns, and
+  the n_shards 1 pass scores whatever is missing, then runs the KV check, assembles and validates.
 - `tableio.py`: the on-disk table format (`write_table`, `load_table`, `Table.probs(T)` → (P, off-list)).
 - `simulate.py`: numba run loop + plain-Python twin `run_reference` (tests require identical output).
 - `metrics.py`: `Sim` loader and metric helpers. `graph.py`: discovery graphs, CIELAB drawing, pyvis export.
@@ -64,18 +76,25 @@ Three stages:
 
 ## Run
 
-    .venv/bin/python -m pytest tests/                                     # CPU, ~25 s
-    sbatch submit.slurm configs/smoke/table.yaml                          # GPU: Qwen3-1.7B, 10 rows, minutes
-    sbatch submit.slurm configs/table/qwen3_8b.yaml                       # GPU: full table, ~20-40 min
+    conda activate color                                                  # this machine (no .venv)
+    python -m pytest tests/                                               # CPU, ~25 s
+    bash run_local.sh configs/smoke/table.yaml                            # GPU: Qwen3-1.7B, 10 rows, minutes
+    GPUS=0,1,2,3 nohup bash run_local.sh configs/table/qwen3_8b.yaml > /dev/null 2>&1 &   # GPU: full table
     python run.py --config configs/simulate/qwen3_8b_T1.0_uniform.yaml    # CPU, minutes
-    python analysis/fluency.py --sim results/sims/qwen3-8b_T1.0_uniform   # likewise accessibility.py,
+    python analysis/fluency.py --sim $RESULTS/sims/qwen3-8b_T1.0_uniform  # likewise accessibility.py,
                                                                           # connectivity.py, graph_growth.py
+
+On a Slurm machine use `sbatch submit.slurm <config>` for the GPU lines instead.
 
 New simulation settings = copy the simulate config (temperature must be in the table's grid; `selection_policy`
 ∈ uniform | least_expanded | recent). A different prompt, model or variant set = a new table (new `table_name`).
 
 ## Gotchas
 
+- **The root disk on this machine is full** (`/` has ~8 GB free; `/data` has ~10 TB). Keep models, caches, envs and
+  results on `/data/danyoungday`. `HF_HOME=/data/danyoungday/hf_cache` is exported at the top of `~/.bashrc` and
+  set on the `color` conda env, which overrides the `/home/danyoungday/hf_cache` fallback in `submit.slurm`,
+  `setup_env.sh --download-models` and `tests/conftest.py`. Check `echo $HF_HOME` before downloading models.
 - **transformers is pinned to 4.57.6.** vllm 0.11.0 does not cap transformers and pip otherwise installs 5.x.
 - **`generate()` silently fills "default-looking" sampling values from the model's generation_config** (Qwen3: T
   0.6-0.7, top_p 0.8-0.95, top_k 20) when a passed value equals the library default (e.g. temperature=1.0).
@@ -87,6 +106,9 @@ New simulation settings = copy the simulate config (temperature must be in the t
 - A table directory is tied to its config by a fingerprint (`progress.json`); a resumed job with different
   result-affecting keys refuses to mix rows. A finished table (`DONE`) is never recomputed unless `overwrite: true`.
 - Smoke tables (`max_rows`) cannot be simulated (the simulator needs all 950 rows).
+- **Table runtime**: Qwen3-8B scores ~8.4 s/row on one A100 (≈2.2 h for 950 rows); 4 shards ≈ 35 min plus the
+  finishing pass. Shards share the checkpoint directory: a resumed or sharded run skips chunks already on disk, but
+  `checkpoint_every` must not change between runs (chunk boundaries would no longer match).
 - `score_batch_size` 512 suits a free A100-80GB (prompt KV is repeated per candidate in a batch). On a shared card
   use 128-256.
 - numba `cache=True` writes to `__pycache__/` (git-ignored); the first simulate call compiles for ~10 s.

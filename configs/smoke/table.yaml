@@ -1,0 +1,19 @@
+# Smoke test of the table pipeline on Qwen3-1.7B (same family and tokenizer as Qwen3-8B). A few minutes on one GPU.
+#     sbatch submit.slurm configs/smoke/table.yaml
+# Only 10 rows (root + 9 names), so the result cannot be simulated; check logs and validation.json, then resubmit
+# once to confirm it skips (DONE) instead of recomputing.
+stage: table
+table_name: smoke_qwen3-1.7b
+model_name: Qwen/Qwen3-1.7B
+dtype: bfloat16
+enable_thinking: false
+temperatures: [0.7, 1.0]
+score_batch_size: 256
+check_kv_reuse_rows: 2
+checkpoint_every: 5
+max_rows: 10
+validation_samples_root: 300
+validation_example_rows: 4
+validation_samples_per_row: 50
+validation_batch_size: 300
+output_directory: results

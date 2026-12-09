@@ -1,0 +1,20 @@
+# Environment (rebuilt per machine by setup_env.sh)
+.venv/
+
+# Python cache (numba's cache=True also writes here)
+__pycache__/
+*.pyc
+*.nbi
+*.nbc
+.pytest_cache/
+
+# Slurm output. The directory must exist before a submit -- Slurm will not create it -- so .gitkeep is tracked.
+logs/*
+!logs/.gitkeep
+
+# Tables, simulations and figures live under results/ (regenerate them; copy between machines as needed)
+results/
+
+# Editor / tooling
+.vscode/
+.claude/

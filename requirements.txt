@@ -1,0 +1,20 @@
+# Direct dependencies. setup_env.sh installs requirements.lock.txt (the frozen result of this file) so every
+# machine gets the same versions.
+#
+# vllm is pinned to the version proven on our A100s (driver 580). It pulls torch 2.8.0 (CUDA 12.8 wheels),
+# transformers 4.57.x and numba. Stage 1 (the table) uses HF transformers directly; vllm is here for the pinned,
+# working torch and for the later live-sampling check.
+vllm==0.11.0
+# vllm 0.11.0 does not cap transformers; pin the 4.x release proven alongside it (pip otherwise picks 5.x).
+transformers==4.57.6
+numpy
+pandas
+pyarrow
+pyyaml
+scipy
+matplotlib
+networkx
+pyvis
+tqdm
+pytest
+ipykernel

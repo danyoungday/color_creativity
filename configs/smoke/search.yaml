@@ -1,0 +1,13 @@
+# Smoke test of the search on Qwen3-1.7B: n = 6 (4 solutions), 256 calls. A few minutes on one GPU, mostly vLLM
+# start-up.
+#     bash run_local.sh configs/smoke/search.yaml
+# Check the progress lines and calls.parquet, then rerun once to confirm it skips (DONE) instead of recomputing.
+stage: search
+experiment_name: smoke_qwen3-1.7b_n6
+model_name: Qwen/Qwen3-1.7B
+n: 6
+budget: 256
+batch_size: 32
+checkpoint_every: 2
+gpu_memory_utilization: 0.5
+output_directory: /data/danyoungday/results/nqueens

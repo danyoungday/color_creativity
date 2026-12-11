@@ -24,10 +24,14 @@ def test_shipped_config_parses_verbatim(path):
 
 
 def test_overrides_are_yaml_and_extra_keys_allowed():
-    path = os.path.join(ROOT, "configs", "table", "qwen3_8b.yaml")
-    cfg = run.parse_config(["--config", path, "--score_batch_size", "128", "--temperatures", "[0.7, 1.0]",
-                            "--not_a_default", "3"])
-    assert cfg["score_batch_size"] == 128
-    assert cfg["temperatures"] == [0.7, 1.0]
-    assert cfg["not_a_default"] == 3
-    assert isinstance(cfg["one_shot_prompt"], str) and "{example}" in cfg["one_shot_prompt"]
+    path = os.path.join(ROOT, "configs", "search", "qwen3_8b_n8.yaml")
+    cfg = run.parse_config(["--config", path, "--n", "6", "--top_p", "0.95", "--enable_thinking", "true",
+                            "--not_a_default", "[1, 2]"])
+    assert cfg["n"] == 6 and cfg["top_p"] == 0.95 and cfg["enable_thinking"] is True
+    assert cfg["not_a_default"] == [1, 2]
+    assert isinstance(cfg["example_prompt"], str) and "{example}" in cfg["example_prompt"]
+
+
+def test_stage_required():
+    with pytest.raises(SystemExit):
+        run.parse_config(["--n", "6"])

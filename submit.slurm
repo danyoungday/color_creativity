@@ -1,13 +1,13 @@
 #!/bin/bash
 # Slurm submit file for this repo. Everything but the config lives in the config:
-#     sbatch submit.slurm configs/table/qwen3_8b.yaml
+#     sbatch submit.slurm configs/search/qwen3_8b_n8.yaml
 # Submit from the repo root -- logs/ below and the config path are both relative to it.
 #
 # Mirrors ../reward_passk/archie.slurm, made portable so a clone works on any of our A100 machines: the venv is
 # this repo's own .venv (bash setup_env.sh), and every cache path can be overridden by exporting it before sbatch.
-# One GPU is plenty: the table job is a single HF model doing teacher-forced scoring.
+# One GPU is plenty: a search is one vLLM engine (Qwen3-8B fits on one A100).
 
-#SBATCH --job-name=color-creativity
+#SBATCH --job-name=nqueens
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -41,7 +41,7 @@ mkdir -p "$TMPDIR"
 export OMP_NUM_THREADS=4
 export TOKENIZERS_PARALLELISM=false
 
-# Do not set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True if vLLM is ever used here -- it crashes vLLM's
-# CUDA-graph allocator checkpoint (see reward_passk).
+# Do not set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True -- it crashes vLLM's CUDA-graph allocator
+# checkpoint (see reward_passk).
 
 PYTHONUNBUFFERED=1 exec python -u run.py --config "$CONFIG"

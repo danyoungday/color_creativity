@@ -1,0 +1,35 @@
+# Search for every 8-queens solution (92) with Qwen3-8B, thinking off, uniform selection over {root} ∪ boards.
+#     bash run_local.sh configs/search/qwen3_8b_n8.yaml          # Slurm: sbatch submit.slurm <config>
+# Writes <output_directory>/search/<experiment_name>/ (calls.parquet, nodes.parquet, progress.csv, config.json).
+# A finished run (DONE) is never redone unless overwrite: true. Override any key on the command line, e.g.
+# --n 6 --experiment_name qwen3-8b_n6_uniform.
+stage: search
+experiment_name: qwen3-8b_n8_uniform
+model_name: Qwen/Qwen3-8B
+model_revision: null              # null = latest
+n: 8
+enable_thinking: false
+
+# Pure temperature sampling (explicit SamplingParams; Qwen's generation_config is not used).
+temperature: 1.0
+top_p: 1.0
+top_k: 0
+max_tokens: 64                    # thinking on: ~16384, and raise max_model_len
+
+# Root = no example; the example prompt is the same instruction plus one earlier board.
+root_prompt: "Place {n} queens on an {n}x{n} chessboard so that no two queens attack each other (no two share a row, column or diagonal). Reply with only a list of {n} numbers, where the i-th number is the column (1 to {n}) of the queen in row i."
+example_prompt: "Place {n} queens on an {n}x{n} chessboard so that no two queens attack each other (no two share a row, column or diagonal). Here is an example: {example}. Reply with only a list of {n} numbers, where the i-th number is the column (1 to {n}) of the queen in row i."
+
+selection_policy: uniform         # uniform over {root} ∪ every distinct well-formed board found so far
+budget: 10000                     # model calls
+batch_size: 64
+stop_when_complete: true
+checkpoint_every: 20
+seed: 0
+
+dtype: bfloat16
+gpu_memory_utilization: 0.85
+max_model_len: 4096
+
+output_directory: /data/danyoungday/results/nqueens
+overwrite: false

@@ -1,67 +1,44 @@
 """Entrypoint. Everything but the config lives in the config:
 
-    python run.py --config configs/table/qwen3_8b.yaml            # stage: table    (GPU; normally via submit.slurm)
-    python run.py --config configs/simulate/qwen3_8b_T1.0_uniform.yaml   # stage: simulate (CPU)
+    bash run_local.sh configs/search/qwen3_8b_n8.yaml          # GPU (run_local.sh sets caches, picks a GPU, logs)
+    python run.py --config configs/search/qwen3_8b_n8.yaml     # the same, in the current environment
 
 Two-pass parse like reward_passk/train_reward.py: built-in defaults < config file < command-line flags. Any key can
-be overridden as `--key value` (values are parsed as YAML, so `--n_seeds 50` and `--e_grid "[0, 0.5, 1]"` work).
+be overridden as `--key value` (values are parsed as YAML, so `--n 6` and `--budget 1000` work).
 """
 import argparse
 import sys
 
 import yaml
 
+from nqueens.llm import EXAMPLE_PROMPT, ROOT_PROMPT
+
 DEFAULTS = {
-    "table": {
-        "output_directory": "/data/danyoungday/results/color_creativity",
+    "search": {
+        "output_directory": "/data/danyoungday/results/nqueens",
+        "model_name": "Qwen/Qwen3-8B",
         "model_revision": None,
-        "dtype": "bfloat16",
-        "device": "cuda",
-        "attn_implementation": "sdpa",
+        "n": 8,
         "enable_thinking": False,
-        "root_prompt": "Name a color. Reply with only the color name.",
-        "one_shot_prompt": "Name a color. Here is an example: {example}. Reply with only the color name.",
-        "example_case": "sentence",
-        "end_of_turn": "<|im_end|>",
-        "temperatures": [0.5, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 2.0],
-        "variant_cases": ["lower", "sentence", "title", "upper"],
-        "variant_hyphen": True,
-        "variant_gray": True,
-        "variant_trailing": ["", "."],
-        "variant_bold": False,
-        "score_batch_size": 512,
-        "kv_reuse": True,
-        "check_kv_reuse_rows": 0,
-        "checkpoint_every": 50,
-        "n_shards": 1,                # >1: score only chunks i % n_shards == shard (run_local.sh GPUS=... sets both)
-        "shard": 0,
-        "max_rows": None,
-        "max_names": None,
-        "validation_samples_root": 2000,
-        "validation_example_rows": 20,
-        "validation_samples_per_row": 100,
-        "validation_batch_size": 500,
-        "max_new_tokens": 16,
-        "seed": 0,
-        "overwrite": False,
-    },
-    "simulate": {
-        "output_directory": "/data/danyoungday/results/color_creativity",
-        "temperature": 1.0,
+        "temperature": 1.0,           # pure temperature sampling: no top-p / top-k truncation
+        "top_p": 1.0,
+        "top_k": 0,                   # 0 = off
+        "max_tokens": 64,             # per reply; thinking on needs ~16k
+        "root_prompt": ROOT_PROMPT,
+        "example_prompt": EXAMPLE_PROMPT,
         "selection_policy": "uniform",
-        "patience": 3,
-        "samples_per_expansion": 1,
-        "e_grid": [0.0, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0],
-        "budgets": [100, 1000, 10000, 100000],
-        "n_seeds": 1000,
-        "seed_offset": 0,
-        "n_threads": None,
-        "n_trace_seeds": 5,
-        "trace_max_budget": 10000,
+        "budget": 10000,              # model calls
+        "batch_size": 64,             # parents selected (from the tree as of the batch start) per vLLM call
+        "stop_when_complete": True,   # stop once every solution has been found
+        "checkpoint_every": 20,       # batches between output writes
+        "seed": 0,
+        "dtype": "bfloat16",
+        "gpu_memory_utilization": 0.85,
+        "max_model_len": 4096,
         "overwrite": False,
     },
 }
-REQUIRED = {"table": ["table_name", "model_name"], "simulate": ["table_dir", "experiment_name"]}
+REQUIRED = {"search": ["experiment_name"]}
 
 
 def parse_config(argv=None) -> dict:
@@ -103,10 +80,8 @@ def parse_config(argv=None) -> dict:
 def main(argv=None):
     cfg = parse_config(argv)
     print("[run] config:\n" + yaml.safe_dump(cfg, sort_keys=False), flush=True)
-    if cfg["stage"] == "table":
-        from color_creativity.table import main as stage_main
-    else:
-        from color_creativity.simulate import main as stage_main
+    from nqueens.search import main as stage_main
+
     return stage_main(cfg)
 
 

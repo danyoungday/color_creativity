@@ -1,5 +1,6 @@
 """Stages 2-3 end to end on a synthetic 949-name table in the real on-disk format."""
 import importlib
+import json
 import os
 import sys
 
@@ -88,3 +89,31 @@ def test_analysis_scripts_run(sim_dir, script):
     if script == "fluency":
         chk = pd.read_csv(os.path.join(figs, "closed_form_check.csv"))
         assert np.all(np.abs(chk.z) < 5), chk
+
+
+def test_table_graph_runs(sim_dir, tmp_path):
+    with open(os.path.join(sim_dir, "config.json")) as f:
+        table_dir = json.load(f)["table_dir"]
+    sys.path.insert(0, ANALYSIS)
+    try:
+        importlib.import_module("table_graph").main(["--table", table_dir, "--temperatures", "1.0", "--min-p", "0.05",
+                                                     "--out", str(tmp_path)])
+    finally:
+        sys.path.remove(ANALYSIS)
+    for f in ["table_matrix.png", "table_graph.png", "table_graph_T1.html", "table_nodes.csv", "table_edges.csv"]:
+        assert os.path.exists(tmp_path / f), f
+    edges = pd.read_csv(tmp_path / "table_edges.csv")
+    assert len(edges) > 0 and edges.p.min() >= 0.05 and (edges.parent != edges.child).all()
+
+
+def test_temperature_comparison_runs(sim_dir, tmp_path):
+    sys.path.insert(0, ANALYSIS)
+    try:
+        importlib.import_module("temperature").main(["--sims", sim_dir, "--out", str(tmp_path), "--budgets", "1000"])
+    finally:
+        sys.path.remove(ANALYSIS)
+    for f in ["accessibility_by_T.csv", "accessibility_rank_by_T.png", "accessibility_distribution_by_T.csv",
+              "accessibility_distribution_B1000.png", "fertility_by_T.png"]:
+        assert os.path.exists(tmp_path / f), f
+    by_color = pd.read_csv(tmp_path / "accessibility_by_T.csv")
+    assert len(by_color) == 949 and np.all(by_color["rank"].between(1, 949))

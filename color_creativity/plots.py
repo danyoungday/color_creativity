@@ -23,6 +23,7 @@ SERIES_1 = "#2a78d6"
 CATEGORICAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 BLUE_STEPS = ["#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281",
               "#0d366b"]  # steps 250..700
+SEQUENTIAL = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]  # blue 100..700, heatmaps
 ORDINAL = {
     1: [SERIES_1],
     2: ["#86b6ef", "#0d366b"],

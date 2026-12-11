@@ -86,26 +86,38 @@ def export_pyvis(edges_c: np.ndarray, names, hexes, accessibility: np.ndarray, p
                  max_edges: int = 3000):
     """Interactive aggregate transition graph (self-contained HTML): nodes at their a*b* position, edge width ∝
     how often the transition happened across all seeds (self-loops dropped)."""
+    pyvis_graph(edges_c.astype(np.int64), names, hexes, node_sizes(accessibility, lo=4, hi=22), path, min_count,
+                max_edges, node_note=lambda n: f"accessibility {accessibility[n]:.2e}",
+                edge_note=lambda w: f"{int(w)}")
+
+
+def pyvis_graph(weights: np.ndarray, names, hexes, sizes: np.ndarray, path: str, threshold: float,
+                max_edges: int = 3000, node_note=None, edge_note=None, root_label: str = "root"):
+    """Directed graph over the root + K colors as self-contained HTML, physics off: nodes at their a*b* position in
+    their own color, edge width ∝ weight. weights [K+1, K], row 0 = root, row r = color r-1; self-loops (copying the
+    example) and weights below `threshold` are dropped, then the `max_edges` heaviest are kept."""
     from pyvis.network import Network
 
     k = len(names)
-    counts = edges_c.copy().astype(np.int64)
-    counts[np.arange(1, k + 1), np.arange(k)] = 0  # self-loops (copying the example)
-    rows, cols = np.nonzero(counts >= min_count)
-    order = np.argsort(-counts[rows, cols])[:max_edges]
+    w = weights.copy()
+    w[np.arange(1, k + 1), np.arange(k)] = 0
+    rows, cols = np.nonzero(w >= threshold)
+    order = np.argsort(-w[rows, cols], kind="stable")[:max_edges]
     rows, cols = rows[order], cols[order]
     ab = lab_ab(hexes)
     net = Network(height="900px", width="100%", directed=True, bgcolor="#fcfcfb", font_color=INK,
                   cdn_resources="in_line")
     net.toggle_physics(False)
     keep = sorted(set(cols.tolist()) | {r - 1 for r in rows.tolist() if r > 0})
-    sizes = node_sizes(accessibility, lo=4, hi=22)
-    net.add_node(ROOT, label="root", color=INK, shape="star", x=-115 * 6, y=-115 * 6, size=18)
+    net.add_node(ROOT, label=root_label, color=INK, shape="star", x=-115 * 6, y=-115 * 6, size=18)
     for n in keep:
+        note = f", {node_note(n)}" if node_note else ""
         net.add_node(int(n), label=names[n], color=hexes[n], x=float(ab[n, 0] * 6), y=float(-ab[n, 1] * 6),
-                     size=float(sizes[n]), title=f"{names[n]} ({hexes[n]}), accessibility {accessibility[n]:.2e}")
+                     size=float(sizes[n]), title=f"{names[n]} ({hexes[n]}){note}")
     for r, c in zip(rows.tolist(), cols.tolist()):
-        net.add_edge(ROOT if r == 0 else r - 1, int(c), value=int(counts[r, c]), color=AXIS,
-                     title=f"{'root' if r == 0 else names[r - 1]} → {names[c]}: {int(counts[r, c])}")
+        val = w[r, c].item()
+        net.add_edge(ROOT if r == 0 else r - 1, int(c), value=val, color=AXIS,
+                     title=f"{root_label if r == 0 else names[r - 1]} → {names[c]}: "
+                           f"{edge_note(val) if edge_note else val}")
     net.write_html(path, open_browser=False, notebook=False)
     print(f"  wrote {path}")

@@ -55,7 +55,9 @@ def main(argv=None):
     sim = Sim(args.sim)
     out = out_dir(sim, args.out)
     k, es, budgets = len(sim.names), sim.e_values, sim.budgets
-    a0 = np.maximum(root_accessibility(sim), 1e-15)
+    # Only guards exact zeros: root probabilities reach 1e-54 at T = 0.5 (median ~1e-16 at T = 1), so any larger
+    # floor would give every rare child the same surprisal and flatten fertility.
+    a0 = np.maximum(root_accessibility(sim), 1e-300)
     lab = srgb_to_lab(hex_to_rgb(sim.hexes))
 
     # --- connectivity variance for every condition ---

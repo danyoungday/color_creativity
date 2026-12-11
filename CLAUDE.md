@@ -60,6 +60,14 @@ Three stages:
   `plots.py`: figure style (dataviz reference palette; validated ordinal blue ramps for e / budget series).
 - `analysis/{fluency,accessibility,connectivity,graph_growth}.py`: each takes `--sim <dir>`, writes
   `<dir>/figures/` (PNG + a CSV per figure). `_common.py` holds shared helpers.
+- `analysis/temperature.py --sims <dir> ...`: one simulation per temperature (same table, grid, seeds, policy) →
+  `$RESULTS/sims/compare_T_<policy>/`: exact A_T per color, whole-run accessibility distribution per (T, e, B)
+  heatmaps, exact fertility (children weighted by P_T(child | parent); parents with < 50% listed non-copy replies
+  left out of figure/rankings).
+- `analysis/table_graph.py --table <dir>`: the table itself, no simulation → `<table>/figures/`: the full
+  950 × 949 matrix in hue order (log P), the directed graph of every edge with P ≥ `--min-p` in CIELAB a*b* (same
+  layout as graph_growth.py), and an interactive pyvis HTML per T (`graph.pyvis_graph`, shared with
+  `export_pyvis`).
 - `tests/`: CPU only (conftest forces `CUDA_VISIBLE_DEVICES=""`). `test_table.py` runs the real table stage on a
   tiny random Qwen3 model with the real tokenizer (needs the cached Qwen3-1.7B tokenizer; skips otherwise).
   `test_pipeline.py` runs simulate + all analyses on a synthetic 949-name table.
@@ -83,6 +91,12 @@ Three stages:
     python run.py --config configs/simulate/qwen3_8b_T1.0_uniform.yaml    # CPU, minutes
     python analysis/fluency.py --sim $RESULTS/sims/qwen3-8b_T1.0_uniform  # likewise accessibility.py,
                                                                           # connectivity.py, graph_growth.py
+
+Temperature sweep (CPU, ~10 s per T, then the comparison):
+
+    for T in 0.5 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.5 2.0; do python run.py --config configs/simulate/qwen3_8b_T1.0_uniform.yaml \
+        --temperature $T --experiment_name qwen3-8b_T${T}_uniform; done
+    python analysis/temperature.py --sims $RESULTS/sims/qwen3-8b_T*_uniform
 
 On a Slurm machine use `sbatch submit.slurm <config>` for the GPU lines instead.
 
@@ -109,6 +123,10 @@ New simulation settings = copy the simulate config (temperature must be in the t
 - **Table runtime**: Qwen3-8B scores ~8.4 s/row on one A100 (≈2.2 h for 950 rows); 4 shards ≈ 35 min plus the
   finishing pass. Shards share the checkpoint directory: a resumed or sharded run skips chunks already on disk, but
   `checkpoint_every` must not change between runs (chunk boundaries would no longer match).
+- **bf16 tables**: rows can sum to slightly > 1 (`Table.probs` renormalizes and warns) and the KV-reuse check
+  shows up to ~0.8 nats on unlikely names. An fp32 spot check put the table within a factor ~1.3 of fp32 for likely
+  names; validation's TV p-values can fail because the bf16 *sampler* drifts more than the table (RESEARCH.md log).
+- Root probabilities go down to 1e-54 (T = 0.5); never floor accessibility at a "small" constant like 1e-15.
 - `score_batch_size` 512 suits a free A100-80GB (prompt KV is repeated per candidate in a batch). On a shared card
   use 128-256.
 - numba `cache=True` writes to `__pycache__/` (git-ignored); the first simulate call compiles for ~10 s.

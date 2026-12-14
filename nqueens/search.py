@@ -113,7 +113,7 @@ def run_search(cfg: dict, llm, out_dir: str) -> dict:
             calls.append({
                 "step": step + i, "parent": board_key(p.board), "parent_status": p.status, "reply": r.text,
                 "board": board_key(r.board), "status": r.status, "n_conflicts": r.n_conflicts, "is_new": is_new,
-                "is_copy": is_copy, "n_tokens": r.n_tokens, "finish_reason": r.finish_reason,
+                "is_copy": is_copy, "n_tokens": r.n_tokens, "finish_reason": r.finish_reason, "forced": r.forced,
             })
         step += k
         n_batches += 1
@@ -156,7 +156,8 @@ def main(cfg: dict) -> str:
     llm = QueensLLM(cfg["model_name"], model_revision=cfg.get("model_revision"),
                     enable_thinking=bool(cfg.get("enable_thinking", False)),
                     temperature=float(cfg["temperature"]), top_p=float(cfg["top_p"]), top_k=int(cfg["top_k"]),
-                    max_tokens=int(cfg["max_tokens"]), root_prompt=cfg["root_prompt"],
+                    max_tokens=int(cfg["max_tokens"]), answer_tokens=int(cfg.get("answer_tokens", 0)),
+                    root_prompt=cfg["root_prompt"],
                     example_prompt=cfg["example_prompt"], dtype=cfg.get("dtype", "bfloat16"),
                     gpu_memory_utilization=float(cfg["gpu_memory_utilization"]),
                     max_model_len=int(cfg["max_model_len"]), seed=int(cfg.get("seed", 0)))

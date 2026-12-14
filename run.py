@@ -24,6 +24,7 @@ DEFAULTS = {
         "top_p": 1.0,
         "top_k": 0,                   # 0 = off
         "max_tokens": 64,             # per reply; thinking on needs ~16k
+        "answer_tokens": 256,         # thinking on: tokens to answer after hitting max_tokens mid-thought; 0 = off
         "root_prompt": ROOT_PROMPT,
         "example_prompt": EXAMPLE_PROMPT,
         "selection_policy": "uniform",

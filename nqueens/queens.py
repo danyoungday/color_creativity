@@ -81,6 +81,34 @@ def _ints(s: str):
     return [int(x) for x in re.split(r"[\s,]+", s) if x]
 
 
+_LEAD = re.compile(r"^\s*(?:[-*•]|\d+[.):]|solution\s*\d+\s*[:.)-]?)\s*", re.IGNORECASE)  # bullets, "1.", "Solution 2:"
+
+
+def parse_boards(text: str, n: int, thinking: bool = False):
+    """Every board listed in a reply -> (boards, n_bad), or None when there is no answer (thinking cut off).
+
+    boards: the well-formed boards in order of appearance, duplicates kept. The [...] lists of integers count; with
+    none, each line that is only integers (after a bullet, "1." or "Solution 1:") counts. n_bad: integer lists of at
+    least two numbers that are not boards (wrong length or out of range).
+    """
+    ans = answer_text(text, thinking)
+    if ans is None:
+        return None
+    lists = [x for x in map(_ints, _LIST.findall(ans)) if x is not None]
+    if not lists:
+        for line in ans.splitlines():
+            x = _ints(_LEAD.sub("", line, count=1).strip().strip("`*_").strip().rstrip(".,;"))
+            if x is not None:
+                lists.append(x)
+    boards, n_bad = [], 0
+    for x in lists:
+        if len(x) == n and all(1 <= c <= n for c in x):
+            boards.append(tuple(x))
+        elif len(x) >= 2:
+            n_bad += 1
+    return boards, n_bad
+
+
 def parse_board(text: str, n: int, thinking: bool = False):
     """Reply -> board tuple, or None if malformed.
 

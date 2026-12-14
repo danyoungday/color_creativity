@@ -3,7 +3,7 @@ import pytest
 
 from nqueens.llm import EXAMPLE_PROMPT, ROOT_PROMPT, make_reply, render_prompt, user_message
 from nqueens.queens import (BOARD, MALFORMED, SOLUTION, all_solutions, board_key, classify, format_board,
-                            n_conflicts, parse_board, parse_key)
+                            n_conflicts, parse_board, parse_boards, parse_key)
 
 
 @pytest.mark.parametrize("n,count", [(1, 1), (2, 0), (3, 0), (4, 2), (5, 10), (6, 4), (7, 40), (8, 92)])
@@ -101,3 +101,26 @@ def test_render_prompt(qwen_tokenizer):
     assert off.startswith("<|im_start|>user\n") and "[2, 4, 1, 3]" in off
     assert off.endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
     assert on.endswith("<|im_start|>assistant\n")
+
+
+@pytest.mark.parametrize("text,boards,n_bad", [
+    ("[2, 4, 1, 3]\n[3, 1, 4, 2]", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("1. [2, 4, 1, 3]\n2. [3, 1, 4, 2]\n3. [2, 4, 1, 3]", [(2, 4, 1, 3), (3, 1, 4, 2), (2, 4, 1, 3)], 0),  # dupes kept
+    ("Solutions: [2,4,1,3], [3,1,4,2].", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("2 4 1 3\n3 1 4 2", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),                       # bare lines
+    ("- 2, 4, 1, 3\n- 3, 1, 4, 2", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("Solution 1: 2 4 1 3\nSolution 2: 3 1 4 2", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("1) 2 4 1 3\n**3 1 4 2**", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("There are 2 solutions:\n[2, 4, 1, 3]\n[3, 1, 4, 2]\n", [(2, 4, 1, 3), (3, 1, 4, 2)], 0),
+    ("[2, 4, 1, 3]\n[1, 2]\n[5, 1, 2, 3]\n[1, 1, 1, 1]", [(2, 4, 1, 3), (1, 1, 1, 1)], 2),  # wrong length/range
+    ("no lists here", [], 0),
+    ("", [], 0),
+])
+def test_parse_boards(text, boards, n_bad):
+    assert parse_boards(text, 4) == (boards, n_bad)
+
+
+def test_parse_boards_thinking():
+    assert parse_boards("try [1, 2, 3, 4] ...</think>\n[2, 4, 1, 3]\n[3, 1, 4, 2]", 4, thinking=True) == \
+        ([(2, 4, 1, 3), (3, 1, 4, 2)], 0)                                   # lists in the reasoning do not count
+    assert parse_boards("try [2, 4, 1, 3] and keep going", 4, thinking=True) is None   # cut off while thinking

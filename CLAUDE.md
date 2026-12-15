@@ -22,7 +22,8 @@ template, thinking off by default).
 The previous project in this repo (xkcd color names, table + simulation) is preserved at git tag `colors-final`.
 
 `$RESULTS` = `/data/danyoungday/results/nqueens` (also `results/nqueens` via the repo's `results` symlink):
-`search/<experiment_name>/`, `strength/<tag>/`, `onepass/<tag>/`, `plots/`.
+`search/<experiment_name>/`, `strength/<tag>/`, `onepass/<tag>/`, `multi_turn_onepass/<tag>/`, `seed_yield/<tag>/`,
+`plots/`.
 
 ## Files
 
@@ -40,14 +41,21 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
   `setup_env.sh [--download-models]` builds `.venv` from `requirements.lock.txt` on a new machine.
 - `nqueens/queens.py`: `all_solutions(n)`, `n_conflicts` (attacking pairs: same column or diagonal), `classify` →
   `solution | board | malformed`, `format_board` (`[2, 4, 1, 3]`, the prompt form), `board_key` (`"2,4,1,3"`, the
-  table form; `""` = root/none), `parse_board` (one board per reply), `parse_boards` (every board in a reply).
-- `nqueens/llm.py`: prompts (`ROOT_PROMPT`, `EXAMPLE_PROMPT`, `user_message`, `render_prompt`) and `QueensLLM`, whose
+  table form; `""` = root/none), `parse_board` (one board per reply), `parse_boards` (every board in a reply),
+  `images` (a board's rotations/reflections: 8, or 4 for a board with a repeated column), `canonical` (its symmetry
+  class = smallest image), `solution_classes(n)` (sorted canonical solutions; index = class id; 1, 2, 1, 6, 12, 46, 92
+  for n 4..10).
+- `nqueens/llm.py`: prompts (`ROOT_PROMPT`, `EXAMPLE_PROMPT` = root + "Here is a board: [..]." (neutral; "Here is an
+  example" until 2026-12-14), `user_message`, `render_prompt`) and `QueensLLM`, whose
   `propose(n, examples, seeds)` sends one batched vLLM call (one request per example, `None` = root) and returns
   `Reply` objects (text, board, status, n_conflicts, n_tokens, finish_reason, forced, continued). vllm is imported
   only in `QueensLLM._start_engine` (tests override it with a fake engine). Budget forcing (thinking on,
   `answer_tokens` > 0): a reply that hits max_tokens gets a second generation of up to `answer_tokens`, from the
   exact token ids so far; if it was still thinking, `FORCE_ANSWER` (Qwen3 tech report's thinking-budget phrase,
   ending in `</think>`) is appended first (`forced`), else the answer just continues (`continued`).
+  `complete(messages, seeds)` does the same for arbitrary user messages and returns unparsed `Completion`s. Every
+  request's max_tokens is lowered to fit max_model_len (prompt + reply [+ FORCE_ANSWER + answer_tokens]) because
+  vLLM caps a reply at max_model_len and rejects a longer budget-forcing prompt; `Completion.max_tokens` records it.
 - `nqueens/mcts.py`: `Tree` (root + `nodes`/`order` of distinct well-formed boards; `expand(parent, board, step)`),
   `Node` (first_step, first_parent, depth, n_proposed, n_expanded, n_malformed, children), and selection policies
   (`select(tree, rng)`, `update(...)`). `uniform` = uniform over {root} ∪ nodes; add new policies to `SELECTORS`.
@@ -65,6 +73,34 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
   boards (`queens.parse_boards`) → per reply coverage, precision, exact, has_code; per cell also union coverage →
   `$RESULTS/onepass/<model>_T<T>_<modes>/onepass.csv`. max_tokens 16384 (off) / 32768 (on) + answer_tokens 4096
   (32768 + 4096 + 4096 = 40960, Qwen3-8B's maximum context); default n 4-8. check_strength: 16384 + 256.
+- `analysis/baseline/multi_turn_onepass.py`: trajectories of `--turns` (10) one-pass turns; turn 0 = ONEPASS_PROMPT
+  with check_onepass's seeds; later turns insert the trajectory's found correct solutions (`EXAMPLES_PROMPT`, in
+  order found; fresh conversation each turn). Own generation loop (needs each turn's parse for the next prompt), but
+  sampling.py's parser/seeds/shard paths; shards are saved after every turn and resume on rerun, also when the
+  rerun only lowers `--samples` (keeps trajectories i < samples in both modes; same GPU count) →
+  `$RESULTS/multi_turn_onepass/<model>_T<T>_<modes>/` (replies.parquet one row per thinking, n, i, turn;
+  multi_turn.csv per thinking, n, turn). With thinking on, the prompt has 4072 tokens of room: ~140 found boards at
+  n 9-10 (all 92 at n 8) before max_tokens gets capped (`capped`).
+- `analysis/seeds/seed_yield.py --seeds <file>`: one step from given boards. A seed file (`configs/seeds/*.yaml`: n,
+  seeds = group / board / note; groups `solution` (must be valid), `near_miss`, `model`, `random` (must be invalid))
+  plus the root (p = 0, seeds p = 1..) each get `--replies` (16) replies, thinking on by default (16384 + 256, as
+  check_strength). `--prompt board` (default) shows a seed with EXAMPLE_PROMPT; `--prompt reference` adds "Using it as
+  a reference, give a different board where no two queens attack each other." (REFERENCE_PROMPT; output folder
+  suffix `_reference`; the root prompt is the same in both). Solutions count by symmetry class: `new_class` = a solution whose class differs
+  from the seed's. Seeds `(seed << 32) + p * 1e6 + k`; sharded by request index (j % N, GPUS works), one vLLM batch per
+  shard; `--merge` re-analyzes on CPU → `$RESULTS/seed_yield/<model>_n<n>_T<T>_<on|off>_<file>[_<prompt>]/` (replies.parquet,
+  yield.csv per prompt: yield, new_yield, copy_rate, image_rate, classes_reached, c0.. replies per class).
+  `tests/test_run.py` skips `configs/seeds/` (not run.py configs).
+- `analysis/seeds/seed_plots.py [--run <seed_yield folder>]` (CPU; default the n 9 reference run): two figures →
+  `$RESULTS/plots/seed_yield_<tag>_{boards,yield}.png` + CSVs. `boards`: hand-picked seed → reply pairs drawn as
+  chessboards (`GALLERIES[<tag>]`, (seed, [replies]) per run folder name; each pair is checked against the run; a run
+  without an entry can only make `--plots yield`), arrows named by `describe_move` with the run's counts. `yield`:
+  per prompt (a) replies by outcome (`relation`: edit = ≤ 2 queens moved, shift = cyclic row/column shift of the seed
+  or of an image, same_class, unrelated; or no solution, forced or not) and (b) replies per class, columns ordered by
+  baseline counts (`baseline_counts`: strength + onepass + multi_turn_onepass replies at that n, a reply counting a
+  board once, as the seed files' notes). Positions in the boards figure are in inches through
+  `Affine2D().scale(1/W, 1/H) + fig.transFigure`, not `fig.dpi_scale_trans`, which savefig's tight crop does not
+  move. Reuses check_plots' style, colors and `save`.
 - `analysis/baseline/check_plots.py` (CPU): figures from the baseline checks → `$RESULTS/plots/`, each with a CSV
   (plotted values; box statistics for boxplots). `--plots` picks figures (default all); add new ones to `PLOTS`.
   `single.png`: check_strength results, one panel per thinking mode, grouped bars (formatting, solve rate, coverage,
@@ -76,7 +112,9 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
   (reply length / max tokens incl. answer_tokens). `onepass_dist.png`: one row per n, one column per mode; a bar per
   solution some reply listed, height = share of replies listing it (1 = every reply), most often first; titles give
   found / all and mean per reply. Note: replies.parquet's `correct` / `wrong` are ';'-joined board keys (strings, not
-  lists). Colors: n 4..10 use `N_RAMP` (viridis, cut at 0.773 to stay 2:1 on
+  lists). `multi_turn_onepass.png` (multi_turn_onepass's replies, `--multi_turn`): same rows / columns; x = turn
+  (from 1), y = solutions found so far (`n_found`, cumulative) / all solutions; mean line + min-max band over
+  trajectories. Colors: n 4..10 use `N_RAMP` (viridis, cut at 0.773 to stay 2:1 on
   white; `n_color`, the same n -> color in every figure; the user found the one-hue blue ramp's steps too alike);
   unordered series use `CATEGORICAL` (fixed slot order: blue, orange, aqua).
 - `tests/`: CPU only (conftest forces `CUDA_VISIBLE_DEVICES=""`; vLLM is never started). `test_search.py` runs the
@@ -103,7 +141,11 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
     bash run_local.sh configs/smoke/search.yaml                              # GPU: Qwen3-1.7B, n 6, 256 calls
     GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/check_strength.py --n 4 5 6 7 8 9 10 --samples 200   # 6 GPUs
     GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/check_onepass.py --n 4 5 6 7 8 --samples 50          # 6 GPUs
+    GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/multi_turn_onepass.py --n 4 5 6 7 8 9 10 --samples 100 --turns 10
     python analysis/baseline/check_plots.py                                  # CPU: $RESULTS/plots/*.png
+    GPUS=0,1,2,3 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n7_pilot.yaml   # n 7 pilot
+    GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_pilot.yaml --prompt reference
+    python analysis/seeds/seed_plots.py                                      # CPU: n 9 reference figures
     nohup bash run_local.sh configs/search/qwen3_8b_n8.yaml > /dev/null 2>&1 &   # GPU: full search; tail the log
     bash run_local.sh configs/search/qwen3_8b_n8.yaml --n 6 --experiment_name qwen3-8b_n6_uniform
 

@@ -2,8 +2,8 @@
 import pytest
 
 from nqueens.llm import EXAMPLE_PROMPT, ROOT_PROMPT, make_reply, render_prompt, user_message
-from nqueens.queens import (BOARD, MALFORMED, SOLUTION, all_solutions, board_key, classify, format_board,
-                            n_conflicts, parse_board, parse_boards, parse_key)
+from nqueens.queens import (BOARD, MALFORMED, SOLUTION, all_solutions, board_key, canonical, classify, format_board,
+                            images, n_conflicts, parse_board, parse_boards, parse_key, solution_classes)
 
 
 @pytest.mark.parametrize("n,count", [(1, 1), (2, 0), (3, 0), (4, 2), (5, 10), (6, 4), (7, 40), (8, 92)])
@@ -12,6 +12,28 @@ def test_solution_counts(n, count):
     assert len(sols) == len(set(sols)) == count
     assert all(sorted(s) == list(range(1, n + 1)) and n_conflicts(s) == 0 for s in sols)
     assert sols == sorted(sols)
+
+
+@pytest.mark.parametrize("n,count", [(4, 1), (5, 2), (6, 1), (7, 6), (8, 12), (9, 46)])
+def test_solution_classes(n, count):
+    classes = solution_classes(n)
+    assert len(classes) == count and list(classes) == sorted(classes)
+    assert sum(len(images(c)) for c in classes) == len(all_solutions(n))  # the classes partition the solutions
+    assert all(canonical(s) in classes for s in all_solutions(n))
+
+
+def test_images():
+    b = (3, 5, 4, 7, 6, 1, 2)
+    ims = images(b)
+    assert len(ims) == 8 and b in ims
+    assert (5, 3, 4, 1, 2, 7, 6) in ims                                      # mirrored left-right
+    assert (2, 1, 6, 7, 4, 5, 3) in ims                                      # upside down
+    assert (6, 7, 1, 3, 2, 5, 4) in ims                                      # transposed
+    assert all(images(x) == ims for x in ims)                                # closed: one class
+    assert {canonical(x) for x in ims} == {min(ims)}
+    assert {n_conflicts(x) for x in ims} == {n_conflicts(b)}                 # symmetry keeps the conflicts
+    assert images((1, 1, 2)) == {(1, 1, 2), (3, 3, 2), (2, 1, 1), (2, 3, 3)}  # repeated column: no transpose
+    assert len(images(solution_classes(7)[3])) == 4                         # a symmetric solution
 
 
 def test_known_solutions():
@@ -88,8 +110,8 @@ def test_user_message():
     root = user_message(4, None)
     ex = user_message(4, (2, 4, 1, 3))
     assert root == ROOT_PROMPT.format(n=4) and "{" not in root and "4x4" in root
-    assert "Here is an example: [2, 4, 1, 3]." in ex
-    assert ex.replace(" Here is an example: [2, 4, 1, 3].", "") == root  # same instruction, only the example differs
+    assert "Here is a board: [2, 4, 1, 3]." in ex
+    assert ex.replace(" Here is a board: [2, 4, 1, 3].", "") == root  # same instruction, only the example differs
     assert EXAMPLE_PROMPT.format(n=8, example="X").count("X") == 1
     with pytest.raises(ValueError):
         user_message(4, (1, 2, 3))

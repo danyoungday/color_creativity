@@ -1,0 +1,31 @@
+# Seed-yield pilot (analysis/seeds/seed_yield.py): n = 7, two seeds per group. Each seed is shown to the model as
+# "Here is a board: [..]." in the search's example prompt; the root (no board) is added automatically.
+#     GPUS=a,b,c,d bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n7_pilot.yaml
+# Groups: solution (valid), near_miss / model / random (invalid; the script checks this). n = 7 has 40 solutions in
+# 6 symmetry classes; class ids are the order of nqueens.queens.solution_classes(7).
+n: 7
+seeds:
+  - group: solution
+    board: [1, 3, 5, 7, 2, 4, 6]
+    note: class 0, the model's default answer (81 of 100 no-example thinking-on replies)
+  - group: solution
+    board: [2, 5, 7, 4, 1, 3, 6]
+    note: class 4, never produced without an example; not a wrap-around stripe
+  - group: near_miss
+    board: [5, 3, 1, 7, 2, 4, 6]
+    note: the class-0 seed with rows 1 and 3 swapped (1 conflict)
+  - group: near_miss
+    board: [7, 5, 2, 4, 1, 3, 6]
+    note: the class-4 seed with rows 1 and 3 swapped (2 conflicts)
+  - group: model
+    board: [5, 1, 6, 2, 4, 7, 3]
+    note: the wrong board the model produced most often in the baselines (98 times; 3 conflicts)
+  - group: model
+    board: [4, 6, 1, 5, 2, 7, 3]
+    note: a frequent wrong board in the baselines (79 times; 1 conflict)
+  - group: random
+    board: [3, 5, 4, 7, 6, 1, 2]
+    note: random permutation, numpy default_rng(0) (7 conflicts)
+  - group: random
+    board: [6, 3, 5, 7, 2, 1, 4]
+    note: random permutation, numpy default_rng(0) (5 conflicts)

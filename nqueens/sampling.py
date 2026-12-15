@@ -84,8 +84,8 @@ def shard_paths(args, k: int) -> tuple[str, str]:
     return base + ".parquet", base + ".json"
 
 
-def _differences(meta: dict, args, prompt: str) -> dict:
-    diff = {k: (meta.get(k, LATE_KEYS.get(k)), getattr(args, k)) for k in SHARD_KEYS
+def _differences(meta: dict, args, prompt, keys=SHARD_KEYS) -> dict:
+    diff = {k: (meta.get(k, LATE_KEYS.get(k)), getattr(args, k)) for k in keys
             if meta.get(k, LATE_KEYS.get(k)) != getattr(args, k)}
     if meta.get("prompt", prompt) != prompt:  # shards written before the prompt was recorded count as matching
         diff["prompt"] = (meta["prompt"], prompt)

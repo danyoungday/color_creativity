@@ -5,7 +5,12 @@ into the format, so only columns and diagonals can conflict. The model sees boar
 
 A reply is well-formed when it gives exactly n integers, each in 1..n (repeated columns are allowed; they count as
 conflicts). Well-formed boards with no conflicts are solutions.
+
+Symmetry classes: a board's rotations and reflections (`images`) have the same number of conflicts, so a class of
+solutions is one idea seen from 8 sides (4 for the few symmetric boards). `canonical` (the lexicographically
+smallest image) names a class; `solution_classes(n)` lists them (1, 2, 1, 6, 12, 46, 92 for n = 4..10).
 """
+import functools
 import re
 
 SOLUTION, BOARD, MALFORMED = "solution", "board", "malformed"
@@ -42,6 +47,37 @@ def n_conflicts(board) -> int:
             if board[i] == board[j] or abs(board[i] - board[j]) == j - i:
                 k += 1
     return k
+
+
+def images(board) -> set[tuple[int, ...]]:
+    """The board's rotations and reflections (itself included) that can be written as a board: all 8 for a board with
+    distinct columns; for one with a repeated column only the 4 that keep one queen per row (mirror left-right,
+    upside down, both), since a quarter turn would put two queens in one row."""
+    b = tuple(board)
+    n = len(b)
+
+    def mirror(p):
+        return tuple(n + 1 - c for c in p)
+
+    out = {b, mirror(b), b[::-1], mirror(b[::-1])}
+    if len(set(b)) == n:                                    # transpose: queen (row i, col c) -> (row c, col i)
+        t = [0] * n
+        for i, c in enumerate(b):
+            t[c - 1] = i + 1
+        t = tuple(t)
+        out |= {t, mirror(t), t[::-1], mirror(t[::-1])}
+    return out
+
+
+def canonical(board) -> tuple[int, ...]:
+    """The board's symmetry class, named by its lexicographically smallest image."""
+    return min(images(board))
+
+
+@functools.lru_cache(maxsize=None)
+def solution_classes(n: int) -> tuple[tuple[int, ...], ...]:
+    """The canonical boards of every solution class, sorted; a class's index here is its id."""
+    return tuple(sorted({canonical(s) for s in all_solutions(n)}))
 
 
 def classify(board) -> tuple[str, int]:

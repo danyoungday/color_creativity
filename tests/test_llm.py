@@ -1,6 +1,8 @@
 """QueensLLM.propose with a fake vLLM engine: budget forcing (no GPU, no vllm import)."""
 from types import SimpleNamespace
 
+import pytest
+
 from nqueens.llm import FORCE_ANSWER, SEED_OFFSET_ANSWER, QueensLLM
 
 FIRST = {  # seed % 3 -> first generation (text, finish_reason)
@@ -82,4 +84,23 @@ def test_mixed_n_and_examples(qwen_tokenizer):
     llm = make_llm(qwen_tokenizer, enable_thinking=True, answer_tokens=50)
     llm.propose([4, 5], [(2, 4, 1, 3), None], seeds=[0, 3])
     first = llm.llm.calls[0][0]
-    assert "Here is an example: [2, 4, 1, 3]." in first[0] and "4x4" in first[0] and "5x5" in first[1]
+    assert "Here is a board: [2, 4, 1, 3]." in first[0] and "4x4" in first[0] and "5x5" in first[1]
+
+
+def test_complete_caps_max_tokens_to_fit(qwen_tokenizer):
+    from nqueens.llm import render_prompt
+
+    llm = make_llm(qwen_tokenizer, enable_thinking=True, max_tokens=100, answer_tokens=50, max_model_len=400)
+    msgs = ["Solve 4-queens.", "x " * 250]
+    c = llm.complete(msgs, seeds=[0, 3])
+    plen = [len(qwen_tokenizer.encode(render_prompt(qwen_tokenizer, m, True), add_special_tokens=False))
+            for m in msgs]
+    force = len(qwen_tokenizer.encode(FORCE_ANSWER, add_special_tokens=False))
+    room = 400 - plen[1] - 50 - force                     # prompt + reply + FORCE_ANSWER + answer must fit
+    assert 0 < room < 100
+    assert [p["max_tokens"] for p in llm.llm.calls[0][1]] == [100, room]
+    assert [x.max_tokens for x in c] == [100, room] and [x.prompt_tokens for x in c] == plen
+    assert c[0].text == FIRST[0][0] and not c[0].forced
+
+    with pytest.raises(ValueError, match="no room"):
+        llm.complete(["x " * 400], seeds=[0])

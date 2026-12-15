@@ -18,7 +18,7 @@ max_tokens: 64                    # thinking on: ~16384, and raise max_model_len
 
 # Root = no example; the example prompt is the same instruction plus one earlier board.
 root_prompt: "Place {n} queens on an {n}x{n} chessboard so that no two queens attack each other (no two share a row, column or diagonal). Reply with only a list of {n} numbers, where the i-th number is the column (1 to {n}) of the queen in row i."
-example_prompt: "Place {n} queens on an {n}x{n} chessboard so that no two queens attack each other (no two share a row, column or diagonal). Here is an example: {example}. Reply with only a list of {n} numbers, where the i-th number is the column (1 to {n}) of the queen in row i."
+example_prompt: "Place {n} queens on an {n}x{n} chessboard so that no two queens attack each other (no two share a row, column or diagonal). Here is a board: {example}. Reply with only a list of {n} numbers, where the i-th number is the column (1 to {n}) of the queen in row i."
 
 selection_policy: uniform         # uniform over {root} ∪ every distinct well-formed board found so far
 budget: 10000                     # model calls

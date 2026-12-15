@@ -1,0 +1,31 @@
+# Seed-yield pilot at n = 9 (analysis/seeds/seed_yield.py): two seeds per group, picked from the baselines
+# (strength, onepass, multi_turn_onepass). n = 9 has 352 solutions in 46 symmetry classes; class ids are the order of
+# nqueens.queens.solution_classes(9). Run once per prompt arm:
+#     GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_pilot.yaml
+#     GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_pilot.yaml --prompt reference
+n: 9
+seeds:
+  - group: solution
+    board: [5, 1, 8, 6, 3, 7, 2, 4, 9]
+    note: class 11, the class the model produced most at n = 9 (203 times in the baselines)
+  - group: solution
+    board: [2, 4, 1, 7, 9, 6, 3, 5, 8]
+    note: class 14, one of the 8 classes the model never produced in the baselines
+  - group: near_miss
+    board: [4, 1, 8, 6, 3, 7, 2, 5, 9]
+    note: the class-11 seed with rows 1 and 8 swapped (1 conflict; swapping back is the only one-swap repair)
+  - group: near_miss
+    board: [6, 4, 1, 7, 9, 2, 3, 5, 8]
+    note: the class-14 seed with rows 1 and 6 swapped (1 conflict); swapping rows 7 and 9 instead gives class 37
+  - group: model
+    board: [1, 5, 8, 6, 3, 7, 2, 4, 9]
+    note: the model's most frequent wrong n = 9 board (229 times), the 8-queens answer plus a 9; swapping rows 1 and 2 gives the class-11 seed (1 conflict)
+  - group: model
+    board: [7, 1, 4, 6, 8, 2, 5, 9, 3]
+    note: a frequent wrong board (74 times), 4 queens from any solution (3 conflicts)
+  - group: random
+    board: [5, 6, 3, 7, 4, 9, 8, 1, 2]
+    note: random permutation, numpy default_rng(0) (7 conflicts)
+  - group: random
+    board: [3, 9, 4, 7, 1, 5, 8, 6, 2]
+    note: random permutation, numpy default_rng(0) (7 conflicts)

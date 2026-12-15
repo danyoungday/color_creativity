@@ -1,4 +1,5 @@
-"""Figures from the baseline checks (check_strength.py, check_onepass.py), written to $RESULTS/plots/ (CPU only).
+"""Figures from the baseline checks (check_strength.py, check_onepass.py, multi_turn_onepass.py), written to
+$RESULTS/plots/ (CPU only).
 
     python analysis/baseline/check_plots.py
     python analysis/baseline/check_plots.py --plots onepass --onepass /data/danyoungday/results/nqueens/onepass/<run>
@@ -27,6 +28,10 @@ thinking mode; a bar per solution that some reply listed, height = share of repl
 most often first. Shares do not add up to 1 (a reply lists many solutions). Each panel's title counts the solutions
 found by any reply and the mean per reply; the CSV names the board behind each bar.
 
+multi_turn_onepass.png (multi_turn_onepass.py): how many solutions a trajectory has found by each turn. One row per
+n, one column per thinking mode, the same 0-1 y axis = solutions found so far / all solutions of that n; line = mean
+over trajectories, band (and its edges) = min to max. Each panel's title gives the counts after the last turn.
+
 Each figure gets a CSV beside it (same name, .csv): the plotted values for bars, the box statistics for boxplots.
 """
 import argparse
@@ -40,6 +45,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -48,6 +55,7 @@ from nqueens.queens import all_solutions  # noqa: E402
 RESULTS = "/data/danyoungday/results/nqueens"
 DEFAULT_STRENGTH = os.path.join(RESULTS, "strength", "Qwen3-8B_T1_off-on")
 DEFAULT_ONEPASS = os.path.join(RESULTS, "onepass", "Qwen3-8B_T1_off-on")
+DEFAULT_MULTI_TURN = os.path.join(RESULTS, "multi_turn_onepass", "Qwen3-8B_T1_off-on")
 
 # Style: the dataviz reference palette, light mode. Text in ink tokens, never a series color; hairline solid grid.
 SURFACE, INK, INK_2, GRID, AXIS = "#ffffff", "#191919", "#666666", "#e7e7e7", "#c2c2c2"
@@ -276,7 +284,6 @@ def plot_onepass(onepass_dir: str, out_dir: str) -> str:
     return save(fig, box_stats(values, ["thinking", "n", "metric"]), os.path.join(out_dir, "onepass.png"))
 
 
-# name -> (the argument naming its input folder, plot function)
 def onepass_dist_values(replies: pd.DataFrame) -> pd.DataFrame:
     """rank_solutions for check_onepass replies: share = replies that list the solution (each reply counts a board
     once). `correct` holds a reply's correct boards as ';'-joined board keys ("" = none)."""
@@ -324,14 +331,74 @@ def plot_onepass_dist(onepass_dir: str, out_dir: str) -> str:
     return save(fig, values, os.path.join(out_dir, "onepass_dist.png"))
 
 
+def multi_turn_values(replies: pd.DataFrame) -> pd.DataFrame:
+    """Per (thinking, n, turn): trajectories and the min / mean / max solutions found so far (n_found, cumulative),
+    as counts and as shares of all solutions. Turns count from 1 (the first prompt, which lists nothing)."""
+    v = (replies.groupby(["thinking", "n", "turn"]).n_found
+         .agg(trajectories="size", min_found="min", mean_found="mean", max_found="max").reset_index())
+    v["turn"] += 1
+    totals = {n: len(all_solutions(n)) for n in v.n.unique()}
+    v["total_solutions"] = v.n.map(totals)
+    for stat in ("min", "mean", "max"):
+        v[f"{stat}_share"] = v[f"{stat}_found"] / v.total_solutions
+    return v
+
+
+def plot_multi_turn_onepass(multi_turn_dir: str, out_dir: str) -> str:
+    with open(os.path.join(multi_turn_dir, "config.json")) as f:
+        cfg = json.load(f)
+    replies = pd.read_parquet(os.path.join(multi_turn_dir, "replies.parquet"),
+                              columns=["thinking", "n", "i", "turn", "n_found"])
+    replies["thinking"] = replies.thinking.astype(bool)
+    values = multi_turn_values(replies)
+    ns = sorted(values.n.unique())
+    modes = sorted(values.thinking.unique())
+    turns = sorted(values.turn.unique())
+
+    fig, axes = plt.subplots(len(ns), len(modes), figsize=(6.2 * len(modes), 1.75 * len(ns) + 1.0), sharex=True,
+                             sharey=True, squeeze=False, layout="constrained")
+    for row, n in zip(axes, ns):
+        color = n_color(n)
+        for ax, thinking in zip(row, modes):
+            sub = values[(values.thinking == thinking) & (values.n == n)].sort_values("turn")
+            ax.fill_between(sub.turn, sub.min_share, sub.max_share, color=color, alpha=0.15, linewidth=0)
+            for edge in ("min_share", "max_share"):
+                ax.plot(sub.turn, sub[edge], color=color, linewidth=0.8, alpha=0.7)
+            ax.plot(sub.turn, sub.mean_share, color=color, linewidth=2.0, marker="o", markersize=3.5)
+            last = sub.iloc[-1]
+            ax.set_title(f"n = {n}, thinking {'on' if thinking else 'off'}: after {int(last.turn)} turns "
+                         f"{last.mean_found:.1f} of {int(last.total_solutions)} found (min {int(last.min_found)}, "
+                         f"max {int(last.max_found)})", fontsize=9)
+            ax.set_xticks(turns)
+            ax.set_xlim(turns[0] - 0.3, turns[-1] + 0.3)
+            ax.tick_params(axis="x", length=0)
+            ax.grid(axis="x", visible=False)
+            ax.set_ylim(-0.03, 1.03)
+            ax.set_yticks([0, 0.5, 1])
+        row[0].set_ylabel("found / all")
+    for ax in axes[-1]:
+        ax.set_xlabel("turn")
+    handles = [Line2D([], [], color=INK_2, linewidth=2.0, marker="o", markersize=3.5),
+               Patch(facecolor=matplotlib.colors.to_rgba(INK_2, 0.15), edgecolor=INK_2, linewidth=0.8)]
+    fig.legend(handles, ["mean over trajectories", "min to max"], loc="outside right upper")
+    fig.suptitle(f"{cfg['model'].split('/')[-1]}, multi-turn one pass: solutions a trajectory has found by each turn "
+                 f"({cfg['samples']} trajectories per n, T = {cfg['temperature']:g})", x=0.01, ha="left")
+    fig.supxlabel("y = solutions found so far / all solutions of that n (each turn's prompt lists the trajectory's "
+                  "solutions so far); counts per turn are in multi_turn_onepass.csv", fontsize=8, color=INK_2)
+    return save(fig, values, os.path.join(out_dir, "multi_turn_onepass.png"))
+
+
+# name -> (the argument naming its input folder, plot function)
 PLOTS = {"single": ("strength", plot_single), "single_dist": ("strength", plot_single_dist),
-         "onepass": ("onepass", plot_onepass), "onepass_dist": ("onepass", plot_onepass_dist)}
+         "onepass": ("onepass", plot_onepass), "onepass_dist": ("onepass", plot_onepass_dist),
+         "multi_turn_onepass": ("multi_turn", plot_multi_turn_onepass)}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--strength", default=DEFAULT_STRENGTH, help="a check_strength.py result folder")
     ap.add_argument("--onepass", default=DEFAULT_ONEPASS, help="a check_onepass.py result folder")
+    ap.add_argument("--multi_turn", default=DEFAULT_MULTI_TURN, help="a multi_turn_onepass.py result folder")
     ap.add_argument("--plots", nargs="+", choices=list(PLOTS), default=list(PLOTS), help="which figures to make")
     ap.add_argument("--out", default=os.path.join(RESULTS, "plots"))
     args = ap.parse_args(argv)

@@ -136,3 +136,32 @@ def test_onepass_dist(tmp_path):
         assert v[(v.n == 5) & (v.thinking == th)].share.tolist() == [5 / 20]
     six = v[v.n == 6]
     assert six.thinking.all() and six["count"].tolist() == [1]                       # repeated board counted once
+
+
+def _multi_turn_run(d):
+    """3 trajectories x 3 turns per (thinking, n): trajectory i has found min(i + turn, total) solutions after turn
+    (0-based); n 6 thinking off finds nothing."""
+    totals = {4: 2, 5: 10, 6: 4}
+    rows = [{"n": n, "thinking": th, "i": i, "turn": t,
+             "n_found": 0 if (n == 6 and not th) else min(i + t, totals[n])}
+            for th in (False, True) for n in totals for i in range(3) for t in range(3)]
+    os.makedirs(d)
+    pd.DataFrame(rows).to_parquet(os.path.join(d, "replies.parquet"), index=False)
+    with open(os.path.join(d, "config.json"), "w") as f:
+        json.dump({"model": "Qwen/Qwen3-8B", "samples": 3, "temperature": 1.0, "turns": 3}, f)
+
+
+def test_multi_turn_onepass(tmp_path):
+    _multi_turn_run(tmp_path / "run")
+    cp.main(["--plots", "multi_turn_onepass", "--multi_turn", str(tmp_path / "run"), "--out", str(tmp_path / "plots")])
+    assert (tmp_path / "plots" / "multi_turn_onepass.png").stat().st_size > 10_000
+    v = pd.read_csv(tmp_path / "plots" / "multi_turn_onepass.csv")
+    assert len(v) == 2 * 3 * 3 and (v.trajectories == 3).all()
+    five = v[(v.n == 5) & v.thinking].set_index("turn")
+    assert five.index.tolist() == [1, 2, 3]                                        # turns count from 1
+    assert five.min_found.tolist() == [0, 1, 2] and five.max_found.tolist() == [2, 3, 4]
+    assert five.mean_found.tolist() == [1, 2, 3] and five.mean_share.tolist() == [0.1, 0.2, 0.3]
+    four = v[(v.n == 4) & ~v.thinking].set_index("turn")
+    assert four.max_found.tolist() == [2, 2, 2] and four.max_share.tolist() == [1, 1, 1]   # capped at all 2
+    assert (v[(v.n == 6) & ~v.thinking].max_found == 0).all()
+    assert (v.total_solutions == v.n.map({4: 2, 5: 10, 6: 4})).all()

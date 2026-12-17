@@ -23,7 +23,7 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
 
 `$RESULTS` = `/data/danyoungday/results/nqueens` (also `results/nqueens` via the repo's `results` symlink):
 `search/<experiment_name>/`, `strength/<tag>/`, `onepass/<tag>/`, `multi_turn_onepass/<tag>/`, `seed_yield/<tag>/`,
-`plots/`.
+`plots/baseline/` (check_plots), `plots/seed/` (seed_plots).
 
 ## Files
 
@@ -91,17 +91,19 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
   shard; `--merge` re-analyzes on CPU → `$RESULTS/seed_yield/<model>_n<n>_T<T>_<on|off>_<file>[_<prompt>]/` (replies.parquet,
   yield.csv per prompt: yield, new_yield, copy_rate, image_rate, classes_reached, c0.. replies per class).
   `tests/test_run.py` skips `configs/seeds/` (not run.py configs).
-- `analysis/seeds/seed_plots.py [--run <seed_yield folder>]` (CPU; default the n 9 reference run): two figures →
-  `$RESULTS/plots/seed_yield_<tag>_{boards,yield}.png` + CSVs. `boards`: hand-picked seed → reply pairs drawn as
+- `analysis/seeds/seed_plots.py [--run <seed_yield folder>]` (CPU; default the n 9 pilot reference run): two figures
+  → `$RESULTS/plots/seed/seed_yield_<tag>_{boards,yield}.png` + CSVs. `boards`: hand-picked seed → reply pairs drawn as
   chessboards (`GALLERIES[<tag>]`, (seed, [replies]) per run folder name; each pair is checked against the run; a run
   without an entry can only make `--plots yield`), arrows named by `describe_move` with the run's counts. `yield`:
   per prompt (a) replies by outcome (`relation`: edit = ≤ 2 queens moved, shift = cyclic row/column shift of the seed
   or of an image, same_class, unrelated; or no solution, forced or not) and (b) replies per class, columns ordered by
-  baseline counts (`baseline_counts`: strength + onepass + multi_turn_onepass replies at that n, a reply counting a
-  board once, as the seed files' notes). Positions in the boards figure are in inches through
+  baseline counts (`baseline_counts` at that n: units = strength replies, onepass replies and multi_turn_onepass
+  trajectories (thinking, i); a unit counts a board, and a class, once, as n9_more.yaml's notes; n9_pilot.yaml's
+  notes are the older per-turn, per-board counts). The yield subtitle counts seeds per group (`per_case_text`). The
+  class legend is placed in inches below the map, so it stays put however many prompt rows there are. Positions in the boards figure are in inches through
   `Affine2D().scale(1/W, 1/H) + fig.transFigure`, not `fig.dpi_scale_trans`, which savefig's tight crop does not
   move. Reuses check_plots' style, colors and `save`.
-- `analysis/baseline/check_plots.py` (CPU): figures from the baseline checks → `$RESULTS/plots/`, each with a CSV
+- `analysis/baseline/check_plots.py` (CPU): figures from the baseline checks → `$RESULTS/plots/baseline/`, each with a CSV
   (plotted values; box statistics for boxplots). `--plots` picks figures (default all); add new ones to `PLOTS`.
   `single.png`: check_strength results, one panel per thinking mode, grouped bars (formatting, solve rate, coverage,
   tokens = mean reply length / max tokens) with one bar per n. `single_dist.png`: check_strength replies, each
@@ -142,10 +144,12 @@ The previous project in this repo (xkcd color names, table + simulation) is pres
     GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/check_strength.py --n 4 5 6 7 8 9 10 --samples 200   # 6 GPUs
     GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/check_onepass.py --n 4 5 6 7 8 --samples 50          # 6 GPUs
     GPUS=0,1,2,3,6,7 bash run_local.sh analysis/baseline/multi_turn_onepass.py --n 4 5 6 7 8 9 10 --samples 100 --turns 10
-    python analysis/baseline/check_plots.py                                  # CPU: $RESULTS/plots/*.png
+    python analysis/baseline/check_plots.py                                  # CPU: $RESULTS/plots/baseline/*.png
     GPUS=0,1,2,3 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n7_pilot.yaml   # n 7 pilot
     GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_pilot.yaml --prompt reference
-    python analysis/seeds/seed_plots.py                                      # CPU: n 9 reference figures
+    GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_more.yaml --prompt reference --replies 32
+    python analysis/seeds/seed_plots.py                                      # CPU: n 9 pilot figures -> plots/seed/
+    python analysis/seeds/seed_plots.py --run results/nqueens/seed_yield/Qwen3-8B_n9_T1_on_n9_more_reference
     nohup bash run_local.sh configs/search/qwen3_8b_n8.yaml > /dev/null 2>&1 &   # GPU: full search; tail the log
     bash run_local.sh configs/search/qwen3_8b_n8.yaml --n 6 --experiment_name qwen3-8b_n6_uniform
 

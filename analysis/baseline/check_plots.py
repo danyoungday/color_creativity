@@ -1,5 +1,5 @@
 """Figures from the baseline checks (check_strength.py, check_onepass.py, multi_turn_onepass.py), written to
-$RESULTS/plots/ (CPU only).
+$RESULTS/plots/baseline/ (CPU only).
 
     python analysis/baseline/check_plots.py
     python analysis/baseline/check_plots.py --plots onepass --onepass /data/danyoungday/results/nqueens/onepass/<run>
@@ -400,7 +400,7 @@ def main(argv=None):
     ap.add_argument("--onepass", default=DEFAULT_ONEPASS, help="a check_onepass.py result folder")
     ap.add_argument("--multi_turn", default=DEFAULT_MULTI_TURN, help="a multi_turn_onepass.py result folder")
     ap.add_argument("--plots", nargs="+", choices=list(PLOTS), default=list(PLOTS), help="which figures to make")
-    ap.add_argument("--out", default=os.path.join(RESULTS, "plots"))
+    ap.add_argument("--out", default=os.path.join(RESULTS, "plots", "baseline"))
     args = ap.parse_args(argv)
     style()
     os.makedirs(args.out, exist_ok=True)

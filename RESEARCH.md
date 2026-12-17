@@ -79,4 +79,10 @@ boards serve as stepping stones to solutions the model rarely proposes from scra
   seed gave 2/16 and was twice broken into a near miss by a row swap. Of the 38 seed solutions: 15 edits (<= 2 queens
   moved), 5 shifts, 1 same class, 17 unrelated (5+ queens moved; mostly built from column 1). 76/144 replies ran out
   of thinking (16,384 tokens) and none of those forced answers was a solution; random seeds ran out most (12-13/16).
-  Figures: `analysis/seeds/seed_plots.py` -> `$RESULTS/plots/seed_yield_Qwen3-8B_n9_T1_on_n9_pilot_reference_*.png`.
+  Figures: `analysis/seeds/seed_plots.py` -> `$RESULTS/plots/seed/seed_yield_Qwen3-8B_n9_T1_on_n9_pilot_reference_*.png`.
+- 2026-12-15: plots split into `$RESULTS/plots/baseline/` (check_plots) and `$RESULTS/plots/seed/` (seed_plots).
+  seed_plots' baseline counts now follow `configs/seeds/n9_more.yaml`'s notes: a multi_turn_onepass trajectory counts
+  once (its later turns repeat the boards in their prompt), and a reply or trajectory counts a class once. n = 9: class
+  11 goes from 203 to 23, so class 40 (28) is now the most common class; the 8 never-produced classes are unchanged.
+  The n = 9 pilot figures were redrawn with these counts. n9_more figures:
+  `$RESULTS/plots/seed/seed_yield_Qwen3-8B_n9_T1_on_n9_more_reference_{boards,yield}.png`.

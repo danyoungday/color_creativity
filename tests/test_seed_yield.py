@@ -76,6 +76,17 @@ def test_n9_seed_file():
     assert [classes.index(canonical(s["board"])) for s in seeds[:2]] == [11, 14]
 
 
+def test_n9_more_seed_file():
+    n, seeds = sy.load_seeds(os.path.join(ROOT, "configs", "seeds", "n9_more.yaml"))
+    assert n == 9 and [s["group"] for s in seeds] == [g for g in sy.GROUPS for _ in range(5)]   # grouped, 5 each
+    _, pilot = sy.load_seeds(PILOT9)
+    for g in sy.GROUPS:                                                         # the pilot's seeds lead their group
+        assert [s["board"] for s in pilot if s["group"] == g] == [s["board"] for s in seeds if s["group"] == g][:2]
+    classes = solution_classes(9)
+    assert [classes.index(canonical(s["board"])) for s in seeds[:5]] == [11, 14, 40, 0, 13]
+    assert [n_conflicts(s["board"]) for s in seeds[5:]] == [1, 1, 4, 2, 3, 1, 3, 2, 2, 5, 7, 7, 3, 4, 6]
+
+
 def test_prompt_arms(tmp_path):
     board_args, _ = sy.parse_args(["--seeds", PILOT])
     ref_args, _ = sy.parse_args(["--seeds", PILOT, "--prompt", "reference"])

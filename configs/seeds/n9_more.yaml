@@ -1,0 +1,78 @@
+# Seed yield at n = 9 (analysis/seeds/seed_yield.py), broader than n9_pilot.yaml: 5 seeds per group, spread over
+# familiarity (how often the model produced the board or its class), distance d to the nearest solution (queens to
+# move) and number of conflicts. The 8 pilot seeds come first in their groups (their prompt index p differs from the
+# pilot's, so their replies are not comparable one-to-one; vLLM is not bit-exact across batches anyway).
+#
+# Baseline counts below = n = 9 replies of check_strength (one board each) + check_onepass replies + multi_turn_onepass
+# trajectories, both thinking modes; a reply or trajectory counts a board (or a class) once. (n9_pilot.yaml counted
+# every multi-turn turn, which repeats the boards given in its prompt: 203 / 229 there are 23 / 216 here.)
+# n = 9 has 352 solutions in 46 classes (ids = order of nqueens.queens.solution_classes(9)); 8 classes were never
+# produced in the baselines: 14, 18, 23, 26, 32, 33, 34, 35.
+#
+#     GPUS=0,1,2,3,4,5,6,7 bash run_local.sh analysis/seeds/seed_yield.py --seeds configs/seeds/n9_more.yaml --prompt reference --replies 32
+n: 9
+seeds:
+  # valid: the most common classes, the no-board default, a rare class, a never-produced class
+  - group: solution
+    board: [5, 1, 8, 6, 3, 7, 2, 4, 9]
+    note: class 11 (pilot), second most common (23 baseline replies; 0 of them one-board); one swap from the model's favourite wrong board
+  - group: solution
+    board: [2, 4, 1, 7, 9, 6, 3, 5, 8]
+    note: class 14 (pilot), never produced in the baselines
+  - group: solution
+    board: [4, 7, 1, 8, 5, 2, 9, 3, 6]
+    note: class 40, the most common class (28 baseline replies), symmetric (4 rotations/reflections, not 8); its most listed image
+  - group: solution
+    board: [1, 5, 2, 6, 9, 3, 8, 4, 7]
+    note: class 0, the no-board default (20 baseline replies, 5 of them one-board; the pilot's no-board replies gave only class 0); its most listed image
+  - group: solution
+    board: [5, 2, 6, 9, 3, 8, 4, 7, 1]
+    note: class 13, rare (listed by 1 baseline reply)
+  # near misses: built from solutions; d = 2 (one swap), 3 (three rows cycled), 4 (two swaps)
+  - group: near_miss
+    board: [4, 1, 8, 6, 3, 7, 2, 5, 9]
+    note: (pilot) the class-11 seed with rows 1 and 8 swapped; d 2, 1 conflict
+  - group: near_miss
+    board: [6, 4, 1, 7, 9, 2, 3, 5, 8]
+    note: (pilot) the class-14 seed with rows 1 and 6 swapped; d 2, 1 conflict; swapping rows 7 and 9 instead gives class 37
+  - group: near_miss
+    board: [4, 7, 8, 1, 5, 2, 9, 3, 6]
+    note: the class-40 seed with rows 3 and 4 swapped; d 2 but 4 conflicts
+  - group: near_miss
+    board: [2, 5, 3, 6, 9, 1, 8, 4, 7]
+    note: the class-0 seed with rows 1, 3, 6 cycled; d 3, 2 conflicts
+  - group: near_miss
+    board: [2, 5, 6, 4, 3, 8, 9, 7, 1]
+    note: the class-13 seed with rows 1, 2 and rows 4, 7 swapped; d 4, 3 conflicts
+  # the model's own frequent wrong boards (baseline replies that gave them)
+  - group: model
+    board: [1, 5, 8, 6, 3, 7, 2, 4, 9]
+    note: (pilot) the most frequent wrong board (216; 64 of 200 one-board replies), the 8-queens answer plus a 9; d 2, 1 conflict; rows 1, 2 swapped gives the class-11 seed
+  - group: model
+    board: [7, 1, 4, 6, 8, 2, 5, 9, 3]
+    note: (pilot) frequent (73); d 4, 3 conflicts
+  - group: model
+    board: [1, 6, 8, 3, 7, 4, 9, 2, 5]
+    note: frequent (72); d 2, 2 conflicts
+  - group: model
+    board: [2, 4, 6, 8, 3, 1, 7, 9, 5]
+    note: frequent (61), starts with the step-by-2 pattern 2, 4, 6, 8; d 3, 2 conflicts
+  - group: model
+    board: [1, 8, 6, 3, 5, 7, 2, 4, 9]
+    note: frequent (51); d 3, 5 conflicts
+  # random permutations: draws of numpy default_rng(0).permutation(9) + 1, in draw order (draw 5 skipped: 8 conflicts, d 5 like draws 1 and 2)
+  - group: random
+    board: [5, 6, 3, 7, 4, 9, 8, 1, 2]
+    note: (pilot) draw 1; d 5, 7 conflicts
+  - group: random
+    board: [3, 9, 4, 7, 1, 5, 8, 6, 2]
+    note: (pilot) draw 2; d 5, 7 conflicts
+  - group: random
+    board: [9, 1, 6, 5, 3, 8, 7, 2, 4]
+    note: draw 3; d 5, 3 conflicts
+  - group: random
+    board: [3, 8, 4, 7, 9, 6, 5, 2, 1]
+    note: draw 4; d 3, 4 conflicts
+  - group: random
+    board: [2, 3, 6, 9, 1, 5, 8, 7, 4]
+    note: draw 6; d 4, 6 conflicts

@@ -75,17 +75,23 @@ def run(tmp_path):
     pd.DataFrame({"n": [7, 7, 7, 7, 7, 8], "thinking": [True] * 6, "board": [s, s, s, near, near, "1,1,1,1,1,1,1,1"],
                   "status": ["solution"] * 3 + ["board", "board", "board"]}).to_parquet(base["strength"] /
                                                                                      "replies.parquet")
-    # one-pass replies count a board once: S listed twice -> 1, NEAR -> 1
-    pd.DataFrame({"n": [7], "correct": [f"{s};{s}"], "wrong": [near]}).to_parquet(base["onepass"] / "replies.parquet")
-    pd.DataFrame({"n": [7], "correct": [""], "wrong": [""]}).to_parquet(base["multi_turn"] / "replies.parquet")
+    # a one-pass reply counts a class once: S and SAME (both class 0) -> 1; NEAR -> 1
+    same = ",".join(map(str, SAME))
+    pd.DataFrame({"n": [7], "correct": [f"{s};{same}"], "wrong": [near]}).to_parquet(base["onepass"] / "replies.parquet")
+    # a multi-turn trajectory (thinking, i) counts a board once over its turns: OTHER (class 1) in two trajectories,
+    # one listing it in both turns -> 2; seven 1s in both turns of one trajectory -> 1; an n 8 row that must not count
+    other, ones = ",".join(map(str, OTHER)), ",".join(["1"] * 7)
+    pd.DataFrame({"n": [7, 7, 7, 8], "thinking": ["on", "on", "off", "on"], "i": [0, 0, 0, 0], "turn": [0, 1, 0, 0],
+                  "correct": [other, other, other, ""], "wrong": [ones, ones, None, ""]}).to_parquet(
+        base["multi_turn"] / "replies.parquet")
     return run_dir, (str(base["strength"]), str(base["onepass"]), str(base["multi_turn"]))
 
 
 def test_baseline_counts(run):
     _, baselines = run
     per_class, per_wrong = sp.baseline_counts(7, *baselines)
-    assert len(per_class) == 6 and per_class[0] == 4 and per_class.sum() == 4
-    assert per_wrong[",".join(map(str, NEAR))] == 3
+    assert len(per_class) == 6 and per_class[0] == 4 and per_class[1] == 2 and per_class.sum() == 6
+    assert per_wrong[",".join(map(str, NEAR))] == 3 and per_wrong[",".join(["1"] * 7)] == 1
 
 
 def test_yield_values(run):

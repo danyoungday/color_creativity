@@ -1,4 +1,4 @@
-"""Figures from a seed_yield.py result (CPU), written to $RESULTS/plots/.
+"""Figures from a seed_yield.py result (CPU), written to $RESULTS/plots/seed/.
 
     python analysis/seeds/seed_plots.py                                       # the n = 9 reference run
     python analysis/seeds/seed_plots.py --run $RESULTS/seed_yield/<tag> --plots yield
@@ -19,15 +19,17 @@ seed_yield_<tag>_yield.png: one row per prompt (the root, then the seeds in file
         (most first; the classes the baselines never produced form a block at the right; the strip above shows the
         baseline counts); cell = replies in that class; a valid seed's own class is outlined.
 
-Baselines = the n-board replies of check_strength.py (solutions and wrong boards), check_onepass.py and
-multi_turn_onepass.py (each reply counts a board once), both thinking modes; configs/seeds/*.yaml's notes count the
-same way. Each figure gets a CSV beside it with the plotted values.
+Baselines = the n-board replies of check_strength.py (solutions and wrong boards) and check_onepass.py and the
+multi_turn_onepass.py trajectories, both thinking modes; a reply or trajectory counts a board, and a class, once, as
+configs/seeds/n9_more.yaml's notes do (n9_pilot.yaml's notes counted every multi-turn turn and every board of a class).
+Each figure gets a CSV beside it with the plotted values.
 """
 import argparse
 import importlib.util
 import json
 import os
 import sys
+import textwrap
 
 import matplotlib
 
@@ -62,6 +64,16 @@ GALLERIES = {
         ("6,4,1,7,9,2,3,5,8", ["6,4,1,7,9,2,8,5,3", "2,4,1,7,9,6,3,5,8"]),    # one near miss, two different repairs
         ("2,4,1,7,9,6,3,5,8", ["8,2,4,1,7,9,6,3,5"]),                         # a shift into a never-produced class
         ("5,1,8,6,3,7,2,4,9", ["4,1,8,6,3,7,2,5,9"]),                         # asked for a different board, breaks it
+    ],
+    "Qwen3-8B_n9_T1_on_n9_more_reference": [
+        ("1,5,8,6,3,7,2,4,9", ["2,5,8,6,3,7,1,4,9", "5,1,8,6,3,7,2,4,9"]),    # as in the pilot: swap rows 1, 7 fails
+                                                                              # (2/32), rows 1, 2 works (14/32)
+        ("4,7,8,1,5,2,9,3,6", ["4,7,1,8,5,2,9,3,6"]),                         # 4 conflicts, yet repaired by one swap
+        ("6,4,1,7,9,2,3,5,8", ["6,4,1,7,9,2,8,5,3", "2,4,1,7,9,6,3,5,8"]),    # both pilot repairs again, one into a
+                                                                              # never-produced class (14)
+        ("2,4,1,7,9,6,3,5,8", ["3,5,2,8,1,7,4,6,9", "8,2,4,1,7,9,6,3,5"]),    # shifts: columns (11/32) and rows into
+                                                                              # never-produced class 35 (1/32)
+        ("5,1,8,6,3,7,2,4,9", ["5,1,8,6,3,9,2,4,7"]),                         # a valid seed broken by a swap
     ],
 }
 
@@ -173,21 +185,31 @@ def load_run(run_dir: str) -> tuple[pd.DataFrame, dict]:
     return replies, cfg
 
 
+def _keys(cell) -> set:
+    """The board keys in a ';'-joined replies.parquet cell (correct / wrong)."""
+    return {k for k in cell.split(";") if k} if isinstance(cell, str) else set()
+
+
 def baseline_counts(n: int, strength: str, onepass: str, multi_turn: str) -> tuple[pd.Series, pd.Series]:
-    """(baseline replies per solution class id, indexed 0..; baseline replies per wrong board key) at board size n.
-    check_strength gives one board per reply; a check_onepass / multi_turn_onepass reply counts each board once."""
+    """(baseline units per solution class id, indexed 0..; baseline units per wrong board key) at board size n.
+    A unit is a check_strength reply (one board), a check_onepass reply, or a multi_turn_onepass trajectory (all its
+    turns together: later turns repeat the boards given in their prompt). A unit counts a board, and a class, once,
+    as configs/seeds/n9_more.yaml's notes do."""
     s = pd.read_parquet(os.path.join(strength, "replies.parquet"), columns=["n", "board", "status"])
     s = s[s.n == n]
-    correct, wrong = list(s[s.status == SOLUTION].board), list(s[s.status == BOARD].board)
-    for d in (onepass, multi_turn):
-        o = pd.read_parquet(os.path.join(d, "replies.parquet"), columns=["n", "correct", "wrong"])
-        o = o[o.n == n]
-        correct += [k for c in o.correct.dropna() for k in set(c.split(";")) if k]
-        wrong += [k for c in o.wrong.dropna() for k in set(c.split(";")) if k]
+    units = [({b}, set()) if st == SOLUTION else (set(), {b}) for b, st in zip(s.board, s.status)
+             if st in (SOLUTION, BOARD)]
+    o = pd.read_parquet(os.path.join(onepass, "replies.parquet"), columns=["n", "correct", "wrong"])
+    o = o[o.n == n]
+    units += [(_keys(c), _keys(w)) for c, w in zip(o.correct, o.wrong)]
+    m = pd.read_parquet(os.path.join(multi_turn, "replies.parquet"), columns=["n", "thinking", "i", "correct", "wrong"])
+    m = m[m.n == n]
+    units += [(set().union(*map(_keys, g.correct)), set().union(*map(_keys, g.wrong)))
+              for _, g in m.groupby(["thinking", "i"])]
     cid = {c: i for i, c in enumerate(solution_classes(n))}
-    per_class = (pd.Series([cid[canonical(parse_key(k))] for k in correct], dtype=int).value_counts()
-                 .reindex(range(len(cid)), fill_value=0))
-    return per_class, pd.Series(wrong, dtype=object).value_counts()
+    classes = [c for correct, _ in units for c in {cid[canonical(parse_key(k))] for k in correct}]
+    per_class = pd.Series(classes, dtype=int).value_counts().reindex(range(len(cid)), fill_value=0)
+    return per_class, pd.Series([k for _, wrong in units for k in wrong], dtype=object).value_counts()
 
 
 def yield_values(replies: pd.DataFrame, n: int) -> pd.DataFrame:
@@ -402,7 +424,9 @@ def plot_boards(run_dir: str, gallery: list, baselines: tuple, out_dir: str, nam
                                            shrinkA=0, shrinkB=0, transform=inches))
             lx, ly = a0[0] + 0.6 * (a1[0] - a0[0]), a0[1] + 0.55 * (a1[1] - a0[1])
             box = {"boxstyle": "round,pad=0.25", "facecolor": SURFACE, "edgecolor": "none"}
-            fig.text(lx, ly + 0.01, row.move, ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=INK,
+            # wrapped so that the two labels of a fork (1.7 in apart) do not run into each other
+            fig.text(lx, ly + 0.01, textwrap.fill(row.move, 24), ha="center", va="bottom", fontsize=8.5,
+                     fontweight="bold", color=INK, linespacing=1.15,
                      bbox=box, transform=inches)
             fig.text(lx, ly - 0.01, f"{row.count} of {row.replies} replies", ha="center", va="top", fontsize=8,
                      color=INK_2, bbox=box, transform=inches)
@@ -420,8 +444,8 @@ def plot_boards(run_dir: str, gallery: list, baselines: tuple, out_dir: str, nam
              "Count on an arrow: replies to that board that gave exactly the board below.",
              ha="left", va="top", fontsize=7.5, color=INK_2, transform=inches)
     fig.text(M, 0.24, f"Classes: solutions up to rotation and reflection ({len(per_class)} at n = {n}).  Baselines: "
-             f"every n = {n} reply of check_strength, check_onepass and multi_turn_onepass (both thinking modes; a "
-             "reply counts a board once).", ha="left", va="top", fontsize=7.5, color=INK_2,
+             f"every n = {n} reply of check_strength and check_onepass and trajectory of multi_turn_onepass (both "
+             "thinking modes; each counts a board, and a class, once).", ha="left", va="top", fontsize=7.5, color=INK_2,
              transform=inches)
     name = name or f"seed_yield_{os.path.basename(os.path.normpath(run_dir))}"
     return cp.save(fig, values, os.path.join(out_dir, f"{name}_boards.png"))
@@ -445,6 +469,14 @@ def row_positions(groups) -> list[float]:
     return ys
 
 
+def per_case_text(values: pd.DataFrame) -> str:
+    """'k boards per case' (seed groups, root excluded), or each group's count when they differ."""
+    sizes = values[values.group != "root"].groupby("group", sort=False).size()
+    if sizes.nunique() == 1:
+        return f"{plural(int(sizes.iloc[0]), 'board')} per case"
+    return ", ".join(f"{plural(int(k), CASES.get(g, g) + ' seed')}" for g, k in sizes.items())
+
+
 def row_label(row) -> str:
     if row.group == "root":
         return "no board\n(the baseline prompt)"
@@ -465,7 +497,7 @@ def plot_yield(run_dir: str, baselines: tuple, out_dir: str, name: str | None = 
 
     unit = 0.42                                          # inches per row unit
     span = ys[-1] - ys[0] + 1.2
-    W, H_TOP, H_STRIP, H_MAIN, H_BOTTOM = 16.0, 1.05, 0.75, span * unit, 1.3
+    W, H_TOP, H_STRIP, H_MAIN, H_BOTTOM = 16.0, 1.05, 0.75, span * unit, 1.45
     H = H_TOP + H_STRIP + 0.12 + H_MAIN + H_BOTTOM
     fig = plt.figure(figsize=(W, H))
     L_BAR, W_BAR, GAP, W_MAP = 2.55, 3.8, 1.45, 8.0       # inches: label room, bars, bar labels, map
@@ -529,7 +561,7 @@ def plot_yield(run_dir: str, baselines: tuple, out_dir: str, name: str | None = 
     cell = [Patch(facecolor=col, label=f"{lo}" if hi == lo else (f"{lo}–{hi}" if hi else f"{lo}+"))
             for lo, hi, col in COUNT_BINS]
     cell.append(Patch(facecolor=SURFACE, edgecolor=INK, linewidth=1.3, label="the seed's own class"))
-    ax_map.legend(handles=cell, loc="upper right", bbox_to_anchor=(1.0, -0.11), ncol=len(cell), fontsize=7.5,
+    ax_map.legend(handles=cell, loc="upper right", bbox_to_anchor=(1.0, -0.52 / H_MAIN), ncol=len(cell), fontsize=7.5,
                   title="replies in the class", title_fontsize=7.5, alignment="right", handlelength=1.2,
                   columnspacing=1.0)
 
@@ -557,14 +589,14 @@ def plot_yield(run_dir: str, baselines: tuple, out_dir: str, name: str | None = 
     fig.text(0.12 / W, 1 - 0.18 / H, f"{model}, n = {n}, thinking {cfg['thinking']}: what each board in the prompt "
              f"led to ({K} replies per prompt, {budget})", ha="left", va="top", fontsize=12, fontweight="bold",
              color=INK)
-    fig.text(0.12 / W, 1 - 0.5 / H, f"Prompt: “… {prompt_sentence(cfg)}”  One run, 2 boards per case; "
+    fig.text(0.12 / W, 1 - 0.5 / H, f"Prompt: “… {prompt_sentence(cfg)}”  One run, {per_case_text(values)}; "
              "d = queens to move to reach the nearest solution (0 = valid).", ha="left", va="top", fontsize=8.5,
              color=INK_2)
     fig.text(0.12 / W, 0.18 / H, "Edit = at most 2 queens moved (a row swap).  Shift = the seed, or a rotation / "
              "reflection of it, with all rows or all columns moved cyclically.  Classes: solutions up to rotation and "
-             f"reflection ({len(per_class)} at n = {n}).  Baselines: every n = {n} reply of check_strength, "
-             "check_onepass and multi_turn_onepass (both thinking modes).", ha="left", va="bottom", fontsize=7.5,
-             color=INK_2)
+             f"reflection ({len(per_class)} at n = {n}).\nBaselines: every n = {n} reply of check_strength and "
+             "check_onepass and trajectory of multi_turn_onepass (both thinking modes; each counts a class once).",
+             ha="left", va="bottom", fontsize=7.5, color=INK_2, linespacing=1.4)
 
     csv = values.copy()
     base_row = {"p": -1, "group": "baselines", "seed": "", **{f"c{c}": int(per_class[c]) for c in per_class.index}}
@@ -583,7 +615,7 @@ def main(argv=None):
     ap.add_argument("--strength", default=cp.DEFAULT_STRENGTH, help="baseline: a check_strength.py result folder")
     ap.add_argument("--onepass", default=cp.DEFAULT_ONEPASS, help="baseline: a check_onepass.py result folder")
     ap.add_argument("--multi_turn", default=cp.DEFAULT_MULTI_TURN, help="baseline: a multi_turn_onepass.py folder")
-    ap.add_argument("--out", default=os.path.join(cp.RESULTS, "plots"))
+    ap.add_argument("--out", default=os.path.join(cp.RESULTS, "plots", "seed"))
     args = ap.parse_args(argv)
     tag = os.path.basename(os.path.normpath(args.run))
     if "boards" in args.plots and tag not in GALLERIES:
